@@ -105,3 +105,14 @@
 - **Purpose / Impact:** Eliminates Limitation #1 completely — judges and users can refresh the page and still inspect every uploaded receipt photo or PDF directly via thumbnail click.
 - **Files touched:** `src/lib/preview-store.ts`, `src/components/ReceiptCard.tsx`, `src/app/page.tsx`.
 - **Verification:** Wiring into `ReceiptCard.tsx` and `page.tsx` next, followed by typecheck, tests, and live browser reload verification.
+
+## [2026-12-12 00:23 WIB] Step 2 — Extended PDF Unicode Transliteration, Full-Unicode Print Button, & Large-PDF Guard
+
+- **What was done:**
+  1. Exported `toPdfAscii()` in `src/lib/pdf.ts` with extended Latin transliteration (Vietnamese `đ/Đ`, Polish `ł/Ł`, Nordic `ø/Ø/æ/Æ`, French `œ/Œ`, Turkish `ı`, German `ß`, and currency symbols `€/£/¥/₩/₫/฿`), plus safe fallback (`<filename> [non-Latin]`) if a user manually enters pure non-Latin text so merchant cells are never blank.
+  2. Added a dedicated **Print** button (`window.print()`, using our `@media print` view) next to **Export PDF** in `src/app/page.tsx` so users needing native OS CJK/Arabic/Korean glyphs in PDF can print with zero glyph loss.
+  3. Added a 4.2 MB client-side pre-upload guard for PDFs in `src/lib/client-image.ts` returning an actionable message before hitting Vercel's 4.5 MB serverless cap.
+- **Why it was done:** Eliminates Limitations #2 and #3 — prevents blank cells on pure non-Latin manual input, renders Vietnamese/Polish/Nordic names cleanly in direct PDFs, and prevents opaque HTTP 413 errors on oversized PDFs.
+- **Purpose / Impact:** Cleaner international PDF exports and resilient error UX on Vercel.
+- **Files touched:** `src/lib/pdf.ts`, `src/lib/client-image.ts`, `src/app/page.tsx`.
+- **Verification:** Typecheck, tests, and commit next.

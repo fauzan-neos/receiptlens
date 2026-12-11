@@ -8,18 +8,35 @@ import {
 import type { PolicyConfig, Receipt } from "./types.ts";
 
 // Zero-dependency PDF 1.4 generator (Letter Landscape 792x612 pt) for clean multi-page expense reports
-function pdfStr(text: string): string {
-  // Transliterate Latin diacritics (umlauts/accents) and symbols cleanly for built-in Type1 Helvetica
-  const clean = text
+export function toPdfAscii(text: string): string {
+  return text
     .replace(/ß/g, "ss")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .replace(/ł/g, "l")
+    .replace(/Ł/g, "L")
+    .replace(/ø/g, "o")
+    .replace(/Ø/g, "O")
+    .replace(/æ/g, "ae")
+    .replace(/Æ/g, "AE")
+    .replace(/œ/g, "oe")
+    .replace(/Œ/g, "OE")
+    .replace(/ı/g, "i")
     .replace(/€/g, "EUR")
     .replace(/£/g, "GBP")
     .replace(/¥/g, "JPY")
+    .replace(/₩/g, "KRW")
+    .replace(/₫/g, "VND")
+    .replace(/฿/g, "THB")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^\x20-\x7E]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
+    .trim();
+}
+
+function pdfStr(text: string): string {
+  const clean = toPdfAscii(text)
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
     .replace(/\)/g, "\\)");
@@ -192,10 +209,12 @@ export function buildExpenseReportPdf(
         : "-";
     const flagText = rFlags.length > 0 ? rFlags.map((f) => f.code).join(",") : "OK";
 
+    const rawMerchant = r.merchant?.trim() || r.fileName;
+    const merchantAscii = toPdfAscii(rawMerchant) || `${toPdfAscii(r.fileName) || r.id} [non-Latin]`;
     const textY = y - 13;
     drawText(r.id, cols.id, textY, 8.5, "F3");
     drawText(r.date ?? "-", cols.date, textY, 8.5, "F1");
-    drawText(truncate(r.merchant ?? r.fileName, 29), cols.merchant, textY, 8.5, "F1");
+    drawText(truncate(merchantAscii, 29), cols.merchant, textY, 8.5, "F1");
     drawText(truncate(r.category, 12), cols.category, textY, 8.5, "F1");
     drawText(truncate(origText, 16), cols.original, textY, 8.5, "F3");
     drawText(truncate(fxText, 21), cols.fx, textY, 7.8, "F3");

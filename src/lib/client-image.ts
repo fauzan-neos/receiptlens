@@ -1,6 +1,7 @@
 "use client";
 
 const COMPRESS_THRESHOLD_BYTES = 1_200_000; // 1.2 MB (keeps well under Vercel's 4.5 MB serverless cap)
+const MAX_SERVERLESS_PDF_BYTES = 4_200_000; // 4.2 MB friendly pre-upload guard for PDFs
 const MAX_DIMENSION_PX = 1800;
 
 async function sha256Hex(file: File): Promise<string | null> {
@@ -35,7 +36,15 @@ function loadImage(file: File): Promise<HTMLImageElement> {
 export async function prepareReceiptUpload(file: File): Promise<{
   uploadFile: File;
   originalHash: string | null;
+  wasCompressed: boolean;
 }> {
+  if (file.type === "application/pdf" && file.size > MAX_SERVERLESS_PDF_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(1);
+    throw new Error(
+      `PDF is ${mb} MB (max 4.2 MB for serverless upload). Compress or split the PDF, or upload page screenshots.`
+    );
+  }
+
   const originalHash = await sha256Hex(file);
 
   const isCompressibleImage =
@@ -43,7 +52,7 @@ export async function prepareReceiptUpload(file: File): Promise<{
     file.size > COMPRESS_THRESHOLD_BYTES;
 
   if (!isCompressibleImage) {
-    return { uploadFile: file, originalHash };
+    return { uploadFile: file, originalHash, wasCompressed: false };
   }
 
   try {
@@ -57,20 +66,20 @@ export async function prepareReceiptUpload(file: File): Promise<{
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return { uploadFile: file, originalHash };
+    if (!ctx) return { uploadFile: file, originalHash, wasCompressed: false };
     ctx.drawImage(img, 0, 0, width, height);
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.85)
     );
     if (!blob || blob.size >= file.size) {
-      return { uploadFile: file, originalHash };
+      return { uploadFile: file, originalHash, wasCompressed: false };
     }
 
     const baseName = file.name.replace(/\.[^.]+$/, "");
     const compressed = new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
-    return { uploadFile: compressed, originalHash };
+    return { uploadFile: compressed, originalHash, wasCompressed: true };
   } catch {
-    return { uploadFile: file, originalHash };
+    return { uploadFile: file, originalHash, wasCompressed: false };
   }
 }
