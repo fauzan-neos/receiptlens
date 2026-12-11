@@ -1,0 +1,55 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 1128 >>
+stream
+BT
+/F1 11 Tf
+50 760 Td
+16 TL
+(HOTEL LE MARAIS PARIS) Tj T*
+(14 Rue des Francs-Bourgeois, 75003 Paris, France) Tj T*
+(SIRET: 412 889 001 00024  |  TVA: FR88412889001) Tj T*
+(------------------------------------------------------------) Tj T*
+(FACTURE / INVOICE #FR-2025-0318) Tj T*
+(Date de facture: 18/03/2025) Tj T*
+(Client: Hackathon Demo Guest) Tj T*
+(------------------------------------------------------------) Tj T*
+(Chambre Standard \(2 nuits, 16-18 mars\)       EUR 210.00) Tj T*
+(Petit-dejeuner continental \(2x\)               EUR  28.00) Tj T*
+(Taxe de sejour \(City Tax\)                     EUR   7.00) Tj T*
+(------------------------------------------------------------) Tj T*
+(Sous-total HT                                 EUR 222.73) Tj T*
+(TVA \(10%\)                                     EUR  22.27) Tj T*
+(============================================================) Tj T*
+(TOTAL TTC A PAYER \(EUR\):                      EUR 245.00) Tj T*
+(============================================================) Tj T*
+(Statut: PAYE par Carte Bancaire \(Mastercard\)) Tj T*
+(Merci pour votre sejour a Paris!) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001420 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1488
+%%EOF
