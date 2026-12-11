@@ -9,7 +9,7 @@ import {
   getDuplicateCopyIds,
 } from "./audit.ts";
 import { lookupExchangeRate } from "./fx.ts";
-import { buildExpenseReportPdf } from "./pdf.ts";
+import { buildExpenseReportPdf, toPdfAscii } from "./pdf.ts";
 import type { PolicyConfig, Receipt } from "./types.ts";
 
 const basePolicy: PolicyConfig = {
@@ -302,5 +302,89 @@ describe("ReceiptLens deterministic audit, FX, split, and export engine", () => 
     assert.ok(pdfText.includes("Backerei Muller Berlin"));
     assert.ok(pdfText.includes("$260.00"));
     assert.ok(pdfText.trimEnd().endsWith("%%EOF"));
+  });
+
+  it("computes selective per-receipt participant splits accurately", () => {
+    const hotel = makeReceipt({
+      id: "R-001",
+      fileHash: "h1",
+      paidBy: "Alice",
+      splitAmong: ["Alice", "Bob"],
+      fx: {
+        targetCurrency: "USD",
+        rate: 1,
+        rateDate: "2025-03-18",
+        convertedTotal: 120,
+        convertedTax: 10,
+        source: "Same currency",
+      },
+    });
+    const taxi = makeReceipt({
+      id: "R-002",
+      fileHash: "h2",
+      paidBy: "Bob",
+      splitAmong: ["Charlie"],
+      fx: {
+        targetCurrency: "USD",
+        rate: 1,
+        rateDate: "2025-03-19",
+        convertedTotal: 30,
+        convertedTax: null,
+        source: "Same currency",
+      },
+    });
+
+    const split = computeSplits([hotel, taxi], ["Alice", "Bob", "Charlie"]);
+    assert.equal(split.totalSplit, 150);
+    const byPerson = Object.fromEntries(split.balances.map((b) => [b.person, b]));
+    assert.equal(byPerson.Alice.share, 60);
+    assert.equal(byPerson.Alice.net, 60);
+    assert.equal(byPerson.Bob.share, 60);
+    assert.equal(byPerson.Bob.net, -30);
+    assert.equal(byPerson.Charlie.share, 30);
+    assert.equal(byPerson.Charlie.net, -30);
+    assert.deepEqual(split.settlements, [
+      { from: "Bob", to: "Alice", amount: 30 },
+      { from: "Charlie", to: "Alice", amount: 30 },
+    ]);
+  });
+
+  it("transliterates extended European & Vietnamese scripts cleanly for PDF", () => {
+    assert.equal(toPdfAscii("Phở Thìn 13 Lò Đúc"), "Pho Thin 13 Lo Duc");
+    assert.equal(toPdfAscii("Friedrichstraße Łódź Øresund Cœur"), "Friedrichstrasse Lodz Oresund Coeur");
+    assert.equal(toPdfAscii("€14.50 £10 ¥500 ₫20000"), "EUR14.50 GBP10 JPY500 VND20000");
+  });
+
+  it("never prints blank merchant cells in PDF for pure non-Latin manual input", () => {
+    const pureKanji = makeReceipt({
+      id: "R-009",
+      fileName: "tokyo-bill.png",
+      merchant: "一蘭 渋谷店",
+    });
+    const pdfText = new TextDecoder().decode(
+      buildExpenseReportPdf([pureKanji], "USD", basePolicy)
+    );
+    assert.ok(pdfText.includes("tokyo-bill.png [non-Latin]"));
+  });
+
+  it("suppresses low_confidence flags once user edits the field", () => {
+    const lowConf = makeReceipt({
+      confidence: {
+        merchant: 0.4,
+        date: 0.95,
+        total: 0.95,
+        currency: 0.95,
+        tax: 0.95,
+        category: 0.95,
+      },
+      userEditedFields: [],
+    });
+    assert.ok(computeFlags(lowConf, [lowConf], basePolicy).some((f) => f.code === "low_confidence"));
+
+    const edited = { ...lowConf, userEditedFields: ["merchant"] };
+    assert.equal(
+      computeFlags(edited, [edited], basePolicy).some((f) => f.code === "low_confidence"),
+      false
+    );
   });
 });

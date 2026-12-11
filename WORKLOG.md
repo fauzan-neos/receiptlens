@@ -137,3 +137,14 @@
 - **Purpose / Impact:** Makes cost splitting genuinely usable for real team trips and club events.
 - **Files touched:** `src/lib/types.ts`, `src/lib/audit.ts`, `src/components/InsightsPanels.tsx`, `src/components/ReceiptCard.tsx`, `src/app/page.tsx`.
 - **Verification:** Typecheck, tests, and commit next.
+
+## [2026-12-12 00:26 WIB] Step 5 — Manual Expense Entry, Escape Modal Close, 3×3 Card Grid, & 16 Unit Tests
+
+- **What was done:**
+  1. Added a **+ Add Manual** button in `src/app/page.tsx` for logging cash/paperless expenses directly into the audited report, plus an `Escape` key listener on the receipt preview modal.
+  2. Balanced the 9 editable inputs on `src/components/ReceiptCard.tsx` into a crisp 3×3 desktop grid (`lg:grid-cols-3`) instead of an uneven 4-column grid with an orphan cell.
+  3. Expanded `src/lib/audit.test.ts` from 12 to **16 deterministic unit tests** adding coverage for selective per-receipt `splitAmong`, extended Vietnamese/Polish/Nordic/French `toPdfAscii` transliteration, pure non-Latin PDF fallback (`[non-Latin]`), and `low_confidence` suppression after manual user edits.
+- **Why it was done:** Covers real-world cash expenses without receipts, improves keyboard accessibility, removes visual grid imbalance, and locks all new Round 2 behavior under automated tests.
+- **Purpose / Impact:** Raises polish, UX completeness, and regression safety.
+- **Files touched:** `src/components/ReceiptCard.tsx`, `src/app/page.tsx`, `src/lib/audit.test.ts`.
+- **Verification:** Running typecheck + 16 unit tests + commit next.

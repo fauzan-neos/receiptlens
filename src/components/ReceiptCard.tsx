@@ -213,8 +213,8 @@ export function ReceiptCard({
         </div>
       )}
 
-      {/* Editable fields grid */}
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Editable fields grid (9 fields -> balanced 3x3 on desktop) */}
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="block">
           <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
             <span>Merchant</span>
