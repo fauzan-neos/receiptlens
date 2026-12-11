@@ -90,6 +90,15 @@ export default function HomePage() {
   const fxTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const nextCounterRef = useRef<number>(1);
   const hydratedRef = useRef<boolean>(false);
+  const policyAnchorRef = useRef<{
+    currency: string;
+    maxMealAmount: number | null;
+    maxSingleExpense: number | null;
+  }>({
+    currency: "USD",
+    maxMealAmount: DEFAULT_POLICY.maxMealAmount,
+    maxSingleExpense: DEFAULT_POLICY.maxSingleExpense,
+  });
 
   // Hydrate from localStorage + re-attach persisted IndexedDB previews
   useEffect(() => {
@@ -120,7 +129,14 @@ export default function HomePage() {
             nextCounterRef.current = maxNum + 1;
           }
           if (parsed.targetCurrency) setTargetCurrency(parsed.targetCurrency);
-          if (parsed.policy) setPolicy(parsed.policy);
+          if (parsed.policy) {
+            setPolicy(parsed.policy);
+            policyAnchorRef.current = {
+              currency: parsed.targetCurrency || "USD",
+              maxMealAmount: parsed.policy.maxMealAmount,
+              maxSingleExpense: parsed.policy.maxSingleExpense,
+            };
+          }
           if (Array.isArray(parsed.people) && parsed.people.length > 0) setPeople(parsed.people);
           if (typeof parsed.excludeDuplicates === "boolean") {
             setExcludeDuplicates(parsed.excludeDuplicates);
@@ -328,50 +344,63 @@ export default function HomePage() {
     }
   }
 
+  function handlePolicyChange(nextPolicy: PolicyConfig) {
+    setPolicy(nextPolicy);
+    policyAnchorRef.current = {
+      currency: targetCurrency,
+      maxMealAmount: nextPolicy.maxMealAmount,
+      maxSingleExpense: nextPolicy.maxSingleExpense,
+    };
+  }
+
   async function handleCurrencyChange(newTarget: string) {
-    const prevTarget = targetCurrency;
     setTargetCurrency(newTarget);
     reconvertReceipts(receipts, newTarget);
 
-    // Auto-scale spending policy caps when switching reporting currency (e.g. USD -> IDR/JPY)
-    if (
-      prevTarget !== newTarget &&
-      (policy.maxMealAmount !== null || policy.maxSingleExpense !== null)
-    ) {
-      try {
-        const res = await fetch("/api/fx", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            targetCurrency: newTarget,
-            items: [
-              { id: "__policy__", date: null, currency: prevTarget, total: 1, tax: null },
-            ],
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            conversions: Record<string, FxConversion | null>;
-          };
-          const rate = data.conversions.__policy__?.rate;
-          if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
-            const zeroDec = newTarget === "JPY" || newTarget === "IDR";
-            const scaleAmt = (val: number | null) =>
-              val === null
-                ? null
-                : zeroDec
-                  ? Math.round(val * rate)
-                  : Math.round(val * rate * 100) / 100;
-            setPolicy((p) => ({
-              ...p,
-              maxMealAmount: scaleAmt(p.maxMealAmount),
-              maxSingleExpense: scaleAmt(p.maxSingleExpense),
-            }));
-          }
+    // Drift-free policy cap scaling anchored to the last currency where user edited limits
+    const anchor = policyAnchorRef.current;
+    if (anchor.maxMealAmount === null && anchor.maxSingleExpense === null) return;
+
+    if (newTarget === anchor.currency) {
+      setPolicy((p) => ({
+        ...p,
+        maxMealAmount: anchor.maxMealAmount,
+        maxSingleExpense: anchor.maxSingleExpense,
+      }));
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/fx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetCurrency: newTarget,
+          items: [{ id: "__policy__", date: null, currency: anchor.currency, total: 1, tax: null }],
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          conversions: Record<string, FxConversion | null>;
+        };
+        const rate = data.conversions.__policy__?.rate;
+        if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+          const zeroDec = newTarget === "JPY" || newTarget === "IDR";
+          const scaleAmt = (val: number | null) =>
+            val === null
+              ? null
+              : zeroDec
+                ? Math.round(val * rate)
+                : Math.round(val * rate * 100) / 100;
+          setPolicy((p) => ({
+            ...p,
+            maxMealAmount: scaleAmt(anchor.maxMealAmount),
+            maxSingleExpense: scaleAmt(anchor.maxSingleExpense),
+          }));
         }
-      } catch {
-        // Keep existing policy thresholds if FX scale fails
       }
+    } catch {
+      // Keep existing policy thresholds if FX scale fails
     }
   }
 
@@ -749,7 +778,7 @@ export default function HomePage() {
           policy={policy}
           people={people}
           excludeDuplicates={excludeDuplicates}
-          onPolicyChange={setPolicy}
+          onPolicyChange={handlePolicyChange}
           onPeopleChange={setPeople}
           onJumpToReceipt={handleJumpToReceipt}
         />

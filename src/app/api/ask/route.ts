@@ -11,6 +11,7 @@ export async function POST(request: Request) {
       receipts?: Receipt[];
       targetCurrency?: string;
       policy?: PolicyConfig;
+      excludeDuplicates?: boolean;
     };
 
     const question = body.question?.trim();
@@ -28,7 +29,13 @@ export async function POST(request: Request) {
     }
 
     const targetCurrency = String(body.targetCurrency || "USD").trim().toUpperCase();
-    const result = await answerSpendingQuestion(question, receipts, targetCurrency, body.policy);
+    const result = await answerSpendingQuestion(
+      question,
+      receipts,
+      targetCurrency,
+      body.policy,
+      Boolean(body.excludeDuplicates)
+    );
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to answer question";

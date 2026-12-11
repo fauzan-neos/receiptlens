@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
-import { computeFlags } from "./audit.ts";
+import { computeFlags, getDuplicateCopyIds } from "./audit.ts";
 import {
   CATEGORIES,
   type Category,
@@ -257,10 +257,12 @@ export async function answerSpendingQuestion(
   question: string,
   receipts: Receipt[],
   targetCurrency: string,
-  policy: PolicyConfig = DEFAULT_POLICY
+  policy: PolicyConfig = DEFAULT_POLICY,
+  excludeDuplicates = false
 ): Promise<QAResponse> {
   const ai = getClient();
 
+  const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const byCategory: Record<string, number> = {};
   const byMonth: Record<string, number> = {};
   const byCategoryAndMonth: Record<string, number> = {};
@@ -272,8 +274,9 @@ export async function answerSpendingQuestion(
     const flags = computeFlags(r, receipts, policy);
     if (flags.length > 0) flaggedReceiptIds.push(r.id);
 
+    const excludedAsDuplicate = duplicateCopyIds.has(r.id);
     const amt = r.fx?.convertedTotal ?? null;
-    if (amt !== null) {
+    if (amt !== null && !excludedAsDuplicate) {
       overallConvertedTotal += amt;
       byCategory[r.category] = round2((byCategory[r.category] ?? 0) + amt);
       byPaidBy[r.paidBy] = round2((byPaidBy[r.paidBy] ?? 0) + amt);
@@ -298,9 +301,11 @@ export async function answerSpendingQuestion(
       fxRate: r.fx?.rate ?? null,
       fxRateDate: r.fx?.rateDate ?? null,
       tax: r.tax,
+      tip: r.tip ?? null,
       paidBy: r.paidBy,
       containsAlcohol: r.containsAlcohol,
       isUnreadable: r.isUnreadable,
+      excludedAsDuplicate,
       flags: flags.map((f) => `${f.code}: ${f.message}`),
       lineItems: r.lineItems,
     };
@@ -308,6 +313,8 @@ export async function answerSpendingQuestion(
 
   const precomputedTotals = {
     targetCurrency,
+    excludeDuplicates,
+    excludedDuplicateIds: [...duplicateCopyIds],
     overallConvertedTotal: round2(overallConvertedTotal),
     byCategory,
     byMonth,
@@ -322,7 +329,9 @@ export async function answerSpendingQuestion(
     `STRICT RULES:`,
     `1. NEVER do mental addition when a matching sum is in precomputedTotals — copy the exact precomputed number verbatim.`,
     `2. Cite EVERY matching receipt ID (e.g. R-001) in citedReceiptIds and breakdown.`,
-    `3. Check the flags array when asked about issues, duplicates, mismatches, or policy violations.`,
+    excludeDuplicates
+      ? `3. Duplicate copies are EXCLUDED from totals (excludedAsDuplicate=true): do NOT add their amounts into spending totals, and mention if duplicates were excluded.`
+      : `3. Check the flags array when asked about issues, duplicates, mismatches, or policy violations.`,
     `4. Mention clearly if any receipts are unreadable/missing amounts or flagged as duplicates.`,
     `5. Never invent receipts or figures not present in the data. Keep the answer concise and exact.`,
     ``,
@@ -354,10 +363,11 @@ export async function answerSpendingQuestion(
   const receiptMap = new Map(receipts.map((r) => [r.id, r]));
   const citedReceiptIds = [...new Set((parsed.citedReceiptIds ?? []).filter((id) => receiptMap.has(id)))];
 
-  // Deterministic verification of the sum of all cited receipts
+  // Deterministic verification of the sum of all cited receipts (respecting excludeDuplicates)
   let sum = 0;
   let hasConverted = false;
   for (const id of citedReceiptIds) {
+    if (duplicateCopyIds.has(id)) continue;
     const val = receiptMap.get(id)?.fx?.convertedTotal;
     if (typeof val === "number" && Number.isFinite(val)) {
       sum += val;

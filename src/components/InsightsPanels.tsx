@@ -72,6 +72,7 @@ export function InsightsPanels({
           receipts: receipts.map(({ previewDataUrl: _omit, ...rest }) => rest),
           targetCurrency,
           policy,
+          excludeDuplicates,
         }),
       });
       const data = await res.json();

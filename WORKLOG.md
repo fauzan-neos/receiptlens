@@ -116,3 +116,13 @@
 - **Purpose / Impact:** Cleaner international PDF exports and resilient error UX on Vercel.
 - **Files touched:** `src/lib/pdf.ts`, `src/lib/client-image.ts`, `src/app/page.tsx`.
 - **Verification:** Typecheck, tests, and commit next.
+
+## [2026-12-12 00:24 WIB] Step 3 — Drift-Free Anchored Policy Auto-Scaling & Q&A `excludeDuplicates` Sync
+
+- **What was done:**
+  1. Added `policyAnchorRef` in `src/app/page.tsx` so switching currencies (`USD -> IDR -> EUR -> USD`) always scales from the currency where the user last edited policy caps, returning exact original values (`50` / `500`) with zero cumulative rounding drift.
+  2. Synced `excludeDuplicates` into `POST /api/ask` (`src/app/api/ask/route.ts`), `answerSpendingQuestion()` (`src/lib/gemini.ts`), and `InsightsPanels.tsx` so Q&A `precomputedTotals` and `verifiedCitedTotal` exclude duplicate copies whenever the user checks "Exclude duplicates from total".
+- **Why it was done:** Chained FX conversions (`USD -> IDR -> EUR -> USD`) slowly drift policy limits due to rounding, and Q&A previously summed duplicates even when the user excluded them in KPIs/CSV/PDF.
+- **Purpose / Impact:** Guarantees 100% numeric consistency across KPIs, Charts, Split Costs, CSV, PDF, and Q&A in every currency.
+- **Files touched:** `src/lib/gemini.ts`, `src/app/api/ask/route.ts`, `src/components/InsightsPanels.tsx`, `src/app/page.tsx`.
+- **Verification:** Typecheck, unit tests, and commit next.
