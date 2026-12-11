@@ -27,22 +27,22 @@ flowchart LR
 ## Features
 
 ### Core Requirements (All 7 Must-Haves)
-1. **Batch Multi-Format Upload:** Drag & drop JPG, PNG, WebP, and multi-page PDF receipts simultaneously. Large smartphone photos (>1.2 MB) are compressed client-side via `<canvas>` (staying under Vercel's 4.5 MB serverless limit) while preserving original SHA-256 hashes. Failed uploads include per-file **Retry** and **Retry All** buttons.
+1. **Batch Multi-Format Upload + Persistent Previews:** Drag & drop JPG, PNG, WebP, and multi-page PDF receipts simultaneously, or add cash expenses via **+ Add Manual**. Large smartphone photos (>1.2 MB) are compressed client-side via `<canvas>` (staying under Vercel's 4.5 MB limit) while preserving original SHA-256 hashes; oversized PDFs (>4.2 MB) show a clear pre-upload guard. Receipt image/PDF previews persist across page reloads via native `IndexedDB` with clickable thumbnails and Escape-key modal lightbox. Failed uploads include per-file **Retry** and **Retry All**.
 2. **Multilingual Structured Extraction:** Extracts `merchant`, `date`, `total`, `subtotal`, `tax`, `tip`, `currency`, `category`, `language`, and `lineItems` with 0–100% confidence per field (tested on Japanese Kanji, French, German umlauts/commas, Indonesian dot-thousands, Vietnamese Dong, GBP, SGD, and USD).
-3. **Real Historical FX Conversion:** Converts every receipt into the chosen reporting currency using the receipt's exact date via **Frankfurter API (ECB)** with automatic fallback to **`@fawazahmed0/currency-api`** for non-ECB currencies (e.g., VND). Weekend/holiday dates automatically surface the nearest business-day note.
+3. **Real Historical FX Conversion:** Converts every receipt into the chosen reporting currency using the receipt's exact date via **Frankfurter API (ECB)** with automatic fallback to **`@fawazahmed0/currency-api`** for non-ECB currencies (e.g., VND). Switching reporting currency atomically converts all receipts and scales spending policy limits without rounding drift; weekend dates surface the nearest business-day note.
 4. **Automated Deterministic Auditing:**
-   - **Duplicates:** Exact SHA-256 hash match + fuzzy content match (same merchant, date, total, currency across different files), with 1-click **Remove Duplicates** and **Exclude duplicates from total**.
+   - **Duplicates:** Exact SHA-256 hash match + fuzzy content match (same merchant, date, total, currency across different files), with 1-click **Remove Duplicates** and **Exclude duplicates from total** synced across KPIs, Charts, Splits, Q&A, CSV, and PDF.
    - **Blurry / Cropped / Non-Receipts:** Left `null` with `0%` confidence and flagged `unreadable` / `missing_fields` — numbers are never invented.
    - **Line-Item Math Audit:** Validates tax-inclusive, tax-exclusive, negative discounts, and separate restaurant tips; flags genuine total mismatches.
    - **Low-Confidence Review:** Highlights fields below 70% confidence until verified by the user.
-5. **Inline Human Review + Filters:** Edit any field inline (`Edited` badge replaces AI confidence) and watch FX conversions, flags, charts, and totals update live. Filter by `All` / `Flagged`, category, or merchant search.
-6. **Grounded Spending Q&A:** Precomputes exact category, month, payer, and overall totals in code before calling Gemini, displays clickable receipt citation chips (`R-001`) that jump/highlight the card, and renders a deterministic **Verified sum** badge.
-7. **Instant CSV & Multi-Page PDF Export:** One-click RFC 4180 CSV download and zero-dependency Landscape PDF 1.4 export (with Unicode diacritic transliteration, FX rates, flags, and exact TOTAL row).
+5. **Inline Human Review + Filters:** Edit any field inline (including `Tip / Gratuity`) and watch FX conversions, flags, charts, and totals update live. Filter by `All` / `Flagged`, category, or merchant search.
+6. **Grounded Spending Q&A:** Precomputes exact category, month, payer, and overall totals in code (respecting `excludeDuplicates`) before calling Gemini, displays clickable receipt citation chips (`R-001`) that jump/highlight the card, and renders a deterministic **Verified sum** badge.
+7. **Instant CSV, Multi-Page PDF, & Full-Unicode Print Export:** One-click RFC 4180 CSV download, zero-dependency Landscape PDF 1.4 export (with extended European/Vietnamese transliteration and clean non-Latin fallback), plus a dedicated **Print** view supporting full native OS CJK/Arabic/Unicode fonts.
 
 ### Bonus Features
-- **Spending Policy Checks:** Live-configurable per-meal limit, single-receipt cap, and alcohol flagging.
+- **Spending Policy Checks:** Live-configurable per-meal limit, single-receipt cap (auto-scaled cleanly across reporting currencies), and alcohol flagging.
 - **Spending Summary Charts:** Visual breakdowns by Category and ISO Week.
-- **Team Cost Splitting:** Assign payers per receipt and compute minimal *"Who owes whom"* settlement transfers.
+- **Selective Team Cost Splitting:** Assign payers per receipt, toggle exactly which members share each receipt, and compute minimal *"Who owes whom"* settlement transfers.
 
 ## Verified Evaluation & Test Results
 
@@ -50,10 +50,10 @@ Full logs and detailed per-case tables are recorded in [EVAL_REPORT.md](EVAL_REP
 
 | Verification Suite | Scope | Result |
 |---|---|---|
-| **Deterministic Unit Tests (`npm test`)** | Audit flags, tips/discounts, fuzzy duplicates, duplicate exclusion, FX helpers, splits, CSV, multi-page PDF | **12/12 PASS** |
+| **Deterministic Unit Tests (`npm test`)** | Audit flags, tips/discounts, fuzzy duplicates, duplicate exclusion, selective participant splits, extended PDF Unicode transliteration, FX helpers, CSV, multi-page PDF | **16/16 PASS** |
 | **Live Edge-Case E2E Eval (`scripts/eval-receipts.mjs`)** | 12 hard receipts (Kanji JPY, IDR dots, German commas, VND non-ECB, Sunday GBP FX, discount+tip, zero-tax SGD, 2-page PDF, tilted photo, Uber screenshot, fuzzy duplicate, non-receipt) | **12/12 PASS** |
-| **Live Grounded Q&A Eval** | 10 questions (totals, Meals, March Meals, Alice/Bob splits, max receipt, duplicates, policy cap, non-receipt, zero-match Antarctica) | **10/10 PASS** |
-| **Live Production Browser Audit** | All 10 interactive flows (load samples, filters, duplicate banner/remove, inline edit, EUR switch, Q&A jump, charts, split, PDF/CSV export, mobile viewport) | **10/10 PASS** (0 console errors, 0 404s, Best Practices 100, SEO 100) |
+| **Live Grounded Q&A Eval** | 11 questions (totals, Meals, Meals excluding duplicates, March Meals, Alice/Bob splits, max receipt, duplicates, policy cap, non-receipt, zero-match Antarctica) | **11/11 PASS** |
+| **Live Production Browser Audit** | Full interactive suite (load samples, IndexedDB reload persistence, 4 custom uploads, filters, duplicate banner/remove, inline edit, IDR/EUR/USD policy auto-scale, Q&A jump, charts, selective split, manual entry, PDF/CSV export, Lighthouse mobile) | **PASS** (0 console errors, 0 404s, Lighthouse **100 / 100 / 100 / 100**) |
 
 ## How to Test (Judge Checklist)
 
@@ -80,7 +80,7 @@ npm run dev
 Open `http://localhost:3000`.
 
 ### Commands
-- `npm test` — Run 12 deterministic unit tests (offline, zero external test framework)
+- `npm test` — Run 16 deterministic unit tests (offline, zero external test framework)
 - `npm run build` — Production build + strict TypeScript check
 - `node --experimental-strip-types scripts/eval-receipts.mjs` — Run live 12-receipt + 10-Q&A end-to-end evaluation (requires `GEMINI_API_KEY`)
 

@@ -353,6 +353,7 @@ describe("ReceiptLens deterministic audit, FX, split, and export engine", () => 
     assert.equal(toPdfAscii("Phở Thìn 13 Lò Đúc"), "Pho Thin 13 Lo Duc");
     assert.equal(toPdfAscii("Friedrichstraße Łódź Øresund Cœur"), "Friedrichstrasse Lodz Oresund Coeur");
     assert.equal(toPdfAscii("€14.50 £10 ¥500 ₫20000"), "EUR14.50 GBP10 JPY500 VND20000");
+    assert.equal(toPdfAscii("ICHIRAN RAMEN (一蘭 渋谷店)"), "ICHIRAN RAMEN");
   });
 
   it("never prints blank merchant cells in PDF for pure non-Latin manual input", () => {

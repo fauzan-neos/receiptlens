@@ -358,6 +358,7 @@ export function InsightsPanels({
                     name="policyMaxMeal"
                     type="number"
                     min={0}
+                    step="any"
                     value={policy.maxMealAmount ?? ""}
                     placeholder="No limit"
                     onChange={(e) =>
@@ -377,6 +378,7 @@ export function InsightsPanels({
                     name="policyMaxSingle"
                     type="number"
                     min={0}
+                    step="any"
                     value={policy.maxSingleExpense ?? ""}
                     placeholder="No limit"
                     onChange={(e) =>

@@ -82,6 +82,7 @@ export default function HomePage() {
   const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [switchingCurrency, setSwitchingCurrency] = useState(false);
   const [excludeDuplicates, setExcludeDuplicates] = useState(false);
   const [filterMode, setFilterMode] = useState<"all" | "flagged">("all");
   const [filterCategory, setFilterCategory] = useState<string>("ALL");
@@ -365,53 +366,84 @@ export default function HomePage() {
   }
 
   async function handleCurrencyChange(newTarget: string) {
-    setTargetCurrency(newTarget);
-    reconvertReceipts(receipts, newTarget);
+    if (newTarget === targetCurrency) return;
+    setSwitchingCurrency(true);
 
-    // Drift-free policy cap scaling anchored to the last currency where user edited limits
     const anchor = policyAnchorRef.current;
-    if (anchor.maxMealAmount === null && anchor.maxSingleExpense === null) return;
+    const needsPolicyFx =
+      (anchor.maxMealAmount !== null || anchor.maxSingleExpense !== null) &&
+      newTarget !== anchor.currency;
 
-    if (newTarget === anchor.currency) {
-      setPolicy((p) => ({
-        ...p,
-        maxMealAmount: anchor.maxMealAmount,
-        maxSingleExpense: anchor.maxSingleExpense,
-      }));
-      return;
+    const fxItems = receipts.map((r) => ({
+      id: r.id,
+      date: r.date,
+      currency: r.currency,
+      total: r.total,
+      tax: r.tax,
+    }));
+    if (needsPolicyFx) {
+      fxItems.push({
+        id: "__policy__",
+        date: null,
+        currency: anchor.currency,
+        total: 1,
+        tax: null,
+      });
     }
 
     try {
-      const res = await fetch("/api/fx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetCurrency: newTarget,
-          items: [{ id: "__policy__", date: null, currency: anchor.currency, total: 1, tax: null }],
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          conversions: Record<string, FxConversion | null>;
-        };
-        const rate = data.conversions.__policy__?.rate;
-        if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
-          const zeroDec = newTarget === "JPY" || newTarget === "IDR";
-          const scaleAmt = (val: number | null) =>
-            val === null
-              ? null
-              : zeroDec
-                ? Math.round(val * rate)
-                : Math.round(val * rate * 100) / 100;
+      let conversions: Record<string, FxConversion | null> = {};
+      if (fxItems.length > 0) {
+        const res = await fetch("/api/fx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetCurrency: newTarget, items: fxItems }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            conversions: Record<string, FxConversion | null>;
+          };
+          conversions = data.conversions;
+        }
+      }
+
+      // Commit currency, converted receipts, and scaled policy caps atomically to prevent stale-figure flash
+      setTargetCurrency(newTarget);
+      if (receipts.length > 0) {
+        setReceipts((prev) =>
+          prev.map((r) => (r.id in conversions ? { ...r, fx: conversions[r.id] } : r))
+        );
+      }
+
+      if (anchor.maxMealAmount !== null || anchor.maxSingleExpense !== null) {
+        if (newTarget === anchor.currency) {
           setPolicy((p) => ({
             ...p,
-            maxMealAmount: scaleAmt(anchor.maxMealAmount),
-            maxSingleExpense: scaleAmt(anchor.maxSingleExpense),
+            maxMealAmount: anchor.maxMealAmount,
+            maxSingleExpense: anchor.maxSingleExpense,
           }));
+        } else {
+          const rate = conversions.__policy__?.rate;
+          if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+            const zeroDec = newTarget === "JPY" || newTarget === "IDR";
+            const scaleAmt = (val: number | null) =>
+              val === null
+                ? null
+                : zeroDec
+                  ? Math.round(val * rate)
+                  : Math.round(val * rate * 100) / 100;
+            setPolicy((p) => ({
+              ...p,
+              maxMealAmount: scaleAmt(anchor.maxMealAmount),
+              maxSingleExpense: scaleAmt(anchor.maxSingleExpense),
+            }));
+          }
         }
       }
     } catch {
-      // Keep existing policy thresholds if FX scale fails
+      setTargetCurrency(newTarget);
+    } finally {
+      setSwitchingCurrency(false);
     }
   }
 
@@ -571,13 +603,14 @@ export default function HomePage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600">
-            <span>Report Currency</span>
+            <span>{switchingCurrency ? "Converting..." : "Report Currency"}</span>
             <select
               id="report-currency"
               name="reportCurrency"
+              disabled={switchingCurrency}
               value={targetCurrency}
               onChange={(e) => handleCurrencyChange(e.target.value)}
-              className="font-mono text-sm font-bold text-slate-900 focus:outline-none"
+              className="font-mono text-sm font-bold text-slate-900 focus:outline-none disabled:opacity-50"
             >
               {TARGET_CURRENCIES.map((cur) => (
                 <option key={cur} value={cur}>

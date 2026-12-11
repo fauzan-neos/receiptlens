@@ -156,3 +156,22 @@
 - **Purpose / Impact:** Objective proof that every Round 2 backend and AI improvement passes end-to-end.
 - **Files touched:** `scripts/eval-receipts.mjs`, `EVAL_REPORT.md`, `WORKLOG.md`.
 - **Verification:** `node --experimental-strip-types scripts/eval-receipts.mjs` -> `Receipts 12/12, Q&A 11/11, PDF=true`.
+
+## [2026-12-12 00:36 WIB] Step 7 & Step 8 — Round 2 Live Browser Audit (7/7 PASS, Lighthouse 100/100/100/100) & Final Micro-Polish
+
+- **What was done:**
+  1. Executed a comprehensive 7-part live browser audit on production server `http://localhost:3012` via the existing `browser` subagent:
+     - Verified IndexedDB preview persistence across a full page reload (all 5 receipts + PDF/image thumbnails survived reload), card thumbnail modal preview, and `Escape`-key modal dismissal.
+     - Directly uploaded 4 custom edge-case PNGs (`04-vietnam-non-ecb-vnd.png`, `05-weekend-fx-gbp.png`, `06-discount-and-tip-us.png`, `12-not-a-receipt.png`) through `#receipt-file-input`, confirming `Currency API (jsDelivr)` VND conversion (`$9.92`), weekend amber notice (`Nearest business day (2025-03-14)`), green `Tip $8.00` badge with 0 false `total_mismatch`, and clean `Not a receipt or invoice` rejection.
+     - Verified drift-free anchored policy auto-scaling across `USD (50/500) -> IDR (919550/9195500) -> EUR (46.21/462.1) -> USD (50/500)` with 0 false policy flags.
+     - Verified selective per-receipt splitting (toggling Charlie off Paris Hotel recalculated Alice/Bob `$192.41` share and Charlie `$58.66` share, settlements `Bob -> Alice $192.40` & `Charlie -> Alice $58.66`).
+     - Verified `+ Add Manual` cash entry (`$12.50`), Q&A `excludeDuplicates=true` parity (`$175.98` exact match with Charts & Policy), Export PDF (HTTP 200), Print button, Export CSV, and **Lighthouse Mobile: 100 Accessibility / 100 Best Practices / 100 SEO / 100 Agentic Browsing (31 passed, 0 failed, 0 console errors)**.
+  2. Fixed all 3 minor polish items observed during the audit:
+     - Added `step="any"` to policy cap `<input type="number">` fields in `src/components/InsightsPanels.tsx` so decimal EUR caps never trigger HTML5 `:invalid`.
+     - Made currency switching atomic in `src/app/page.tsx` (`switchingCurrency` state + single batched `/api/fx` request committing `targetCurrency`, converted receipts, and scaled policy caps together) to eliminate the 0.5s stale-figure flash.
+     - Stripped empty `()` remnants in `toPdfAscii()` (`src/lib/pdf.ts`) so `ICHIRAN RAMEN (一蘭 渋谷店)` renders cleanly as `ICHIRAN RAMEN` in Helvetica PDFs, with unit test coverage added.
+  3. Updated `README.md` with final Round 2 metrics and features.
+- **Why it was done:** Eliminates the last tiny UI/validation/PDF polish rough edges discovered during live production testing.
+- **Purpose / Impact:** Brings the entire app to zero known UI/console/accessibility/math defects ahead of Vercel deployment and demo recording.
+- **Files touched:** `src/lib/pdf.ts`, `src/components/InsightsPanels.tsx`, `src/app/page.tsx`, `src/lib/audit.test.ts`, `README.md`, `WORKLOG.md`.
+- **Verification:** Running final `npm test` (16/16), final `next build`, and clean git check next.

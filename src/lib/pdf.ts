@@ -31,6 +31,7 @@ export function toPdfAscii(text: string): string {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\(\s*\)/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
