@@ -780,6 +780,7 @@ export default function HomePage() {
           excludeDuplicates={excludeDuplicates}
           onPolicyChange={handlePolicyChange}
           onPeopleChange={setPeople}
+          onUpdateReceipt={handleUpdateReceipt}
           onJumpToReceipt={handleJumpToReceipt}
         />
 

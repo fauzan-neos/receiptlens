@@ -86,6 +86,7 @@ export interface Receipt extends ReceiptExtraction {
   previewDataUrl?: string;
   fx: FxConversion | null;
   paidBy: string;
+  splitAmong?: string[];
   userEditedFields: string[];
 }
 

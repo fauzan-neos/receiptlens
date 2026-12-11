@@ -331,6 +331,31 @@ export function ReceiptCard({
 
         <label className="block">
           <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
+            <span>Tip / Gratuity</span>
+            {edited.has("tip") && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                <CheckCircle2 className="h-2.5 w-2.5" />
+                Edited
+              </span>
+            )}
+          </div>
+          <input
+            id={`tip-${receipt.id}`}
+            name={`tip-${receipt.id}`}
+            type="number"
+            step="any"
+            value={receipt.tip ?? ""}
+            placeholder="None shown"
+            onChange={(e) => {
+              const val = e.target.value === "" ? null : Number(e.target.value);
+              onUpdate(receipt.id, "tip", Number.isFinite(val) ? val : null);
+            }}
+            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+          />
+        </label>
+
+        <label className="block">
+          <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
             <span>Category</span>
             <ConfidencePill
               score={receipt.confidence.category}

@@ -126,3 +126,14 @@
 - **Purpose / Impact:** Guarantees 100% numeric consistency across KPIs, Charts, Split Costs, CSV, PDF, and Q&A in every currency.
 - **Files touched:** `src/lib/gemini.ts`, `src/app/api/ask/route.ts`, `src/components/InsightsPanels.tsx`, `src/app/page.tsx`.
 - **Verification:** Typecheck, unit tests, and commit next.
+
+## [2026-12-12 00:25 WIB] Step 4 — Selective Per-Receipt Cost Splitting & Editable Tip Field
+
+- **What was done:**
+  1. Added optional `splitAmong?: string[]` to `Receipt` (`src/lib/types.ts`) and upgraded `computeSplits()` in `src/lib/audit.ts` to compute exact individual `share` per participant based on each receipt's selected members (defaulting to all team members when unset).
+  2. Added an interactive **Per-Receipt Participants** toggle strip inside the Split Costs tab (`src/components/InsightsPanels.tsx`) so users can exclude someone from a receipt they didn't share (e.g., solo coffee or subset hotel room) and see exact personal shares and settlements recalculate live.
+  3. Added an inline editable **Tip / Gratuity** input on `ReceiptCard.tsx` so users can correct or enter tips directly and clear math mismatches on tipped bills.
+- **Why it was done:** Eliminates Limitation #5 (equal-only split) and completes human-in-the-loop editing coverage for restaurant tips.
+- **Purpose / Impact:** Makes cost splitting genuinely usable for real team trips and club events.
+- **Files touched:** `src/lib/types.ts`, `src/lib/audit.ts`, `src/components/InsightsPanels.tsx`, `src/components/ReceiptCard.tsx`, `src/app/page.tsx`.
+- **Verification:** Typecheck, tests, and commit next.

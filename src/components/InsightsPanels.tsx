@@ -27,6 +27,7 @@ interface InsightsPanelsProps {
   excludeDuplicates: boolean;
   onPolicyChange: (policy: PolicyConfig) => void;
   onPeopleChange: (people: string[]) => void;
+  onUpdateReceipt: (id: string, field: keyof Receipt, value: unknown) => void;
   onJumpToReceipt: (id: string) => void;
 }
 
@@ -46,6 +47,7 @@ export function InsightsPanels({
   excludeDuplicates,
   onPolicyChange,
   onPeopleChange,
+  onUpdateReceipt,
   onJumpToReceipt,
 }: InsightsPanelsProps) {
   const [tab, setTab] = useState<"qa" | "analytics" | "split">("qa");
@@ -464,7 +466,7 @@ export function InsightsPanels({
                     <tr>
                       <th className="px-3 py-2 font-medium">Member</th>
                       <th className="px-3 py-2 font-medium">Paid</th>
-                      <th className="px-3 py-2 font-medium">Equal Share</th>
+                      <th className="px-3 py-2 font-medium">Share</th>
                       <th className="px-3 py-2 font-medium">Net Balance</th>
                     </tr>
                   </thead>
@@ -474,7 +476,7 @@ export function InsightsPanels({
                         <td className="px-3 py-2 font-medium text-slate-800">{b.person}</td>
                         <td className="px-3 py-2 font-mono">{formatMoney(b.paid, targetCurrency)}</td>
                         <td className="px-3 py-2 font-mono">
-                          {formatMoney(split.perPersonShare, targetCurrency)}
+                          {formatMoney(b.share, targetCurrency)}
                         </td>
                         <td
                           className={`px-3 py-2 font-mono font-semibold ${
@@ -524,6 +526,67 @@ export function InsightsPanels({
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {receipts.some((r) => r.fx) && (
+                <div className="mt-4 border-t border-slate-200 pt-3">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                    Per-Receipt Participants (click to toggle who shares)
+                  </div>
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {receipts
+                      .filter((r) => r.fx)
+                      .map((r) => {
+                        const activeMembers =
+                          r.splitAmong && r.splitAmong.length > 0
+                            ? r.splitAmong.filter((p) => people.includes(p))
+                            : people;
+                        const effective = activeMembers.length > 0 ? activeMembers : people;
+                        return (
+                          <div
+                            key={r.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="truncate font-medium text-slate-700">
+                              <span className="mr-1.5 font-mono text-[10px] text-slate-500">
+                                {r.id}
+                              </span>
+                              {r.merchant ?? r.fileName}
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {people.map((member) => {
+                                const selected = effective.includes(member);
+                                return (
+                                  <button
+                                    key={member}
+                                    type="button"
+                                    onClick={() => {
+                                      const next = selected
+                                        ? effective.filter((m) => m !== member)
+                                        : [...effective, member];
+                                      if (next.length === 0) return;
+                                      onUpdateReceipt(
+                                        r.id,
+                                        "splitAmong",
+                                        next.length === people.length ? [] : next
+                                      );
+                                    }}
+                                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
+                                      selected
+                                        ? "bg-slate-900 text-white"
+                                        : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                                    }`}
+                                  >
+                                    {member}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
               )}
             </div>
           </div>

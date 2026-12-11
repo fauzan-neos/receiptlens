@@ -311,7 +311,7 @@ export interface SplitSettlement {
 export interface SplitResult {
   totalSplit: number;
   perPersonShare: number;
-  balances: { person: string; paid: number; net: number }[];
+  balances: { person: string; paid: number; share: number; net: number }[];
   settlements: SplitSettlement[];
 }
 
@@ -327,6 +327,7 @@ export function computeSplits(
 
   const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const paidMap = new Map<string, number>(cleanPeople.map((p) => [p, 0]));
+  const shareMap = new Map<string, number>(cleanPeople.map((p) => [p, 0]));
   let totalSplit = 0;
 
   for (const r of receipts) {
@@ -334,15 +335,27 @@ export function computeSplits(
     const payer = cleanPeople.includes(r.paidBy) ? r.paidBy : cleanPeople[0];
     paidMap.set(payer, (paidMap.get(payer) ?? 0) + r.fx.convertedTotal);
     totalSplit += r.fx.convertedTotal;
+
+    const customParticipants =
+      Array.isArray(r.splitAmong) && r.splitAmong.length > 0
+        ? r.splitAmong.filter((p) => cleanPeople.includes(p))
+        : [];
+    const participants = customParticipants.length > 0 ? customParticipants : cleanPeople;
+    const slice = r.fx.convertedTotal / participants.length;
+    for (const member of participants) {
+      shareMap.set(member, (shareMap.get(member) ?? 0) + slice);
+    }
   }
 
   const perPersonShare = totalSplit / cleanPeople.length;
   const balances = cleanPeople.map((person) => {
     const paid = paidMap.get(person) ?? 0;
+    const share = shareMap.get(person) ?? 0;
     return {
       person,
       paid: Math.round(paid * 100) / 100,
-      net: Math.round((paid - perPersonShare) * 100) / 100,
+      share: Math.round(share * 100) / 100,
+      net: Math.round((paid - share) * 100) / 100,
     };
   });
 
