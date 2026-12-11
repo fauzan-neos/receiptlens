@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { answerSpendingQuestion } from "@/lib/gemini";
-import type { Receipt } from "@/lib/types";
+import type { PolicyConfig, Receipt } from "@/lib/types";
 
 export async function POST(request: Request) {
   try {
@@ -8,6 +8,7 @@ export async function POST(request: Request) {
       question?: string;
       receipts?: Receipt[];
       targetCurrency?: string;
+      policy?: PolicyConfig;
     };
 
     const question = body.question?.trim();
@@ -20,11 +21,12 @@ export async function POST(request: Request) {
         answer: "No receipts uploaded yet. Upload at least one receipt to ask spending questions.",
         citedReceiptIds: [],
         breakdown: [],
+        verifiedCitedTotal: null,
       });
     }
 
     const targetCurrency = String(body.targetCurrency || "USD").trim().toUpperCase();
-    const result = await answerSpendingQuestion(question, receipts, targetCurrency);
+    const result = await answerSpendingQuestion(question, receipts, targetCurrency, body.policy);
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to answer question";

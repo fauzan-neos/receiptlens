@@ -105,4 +105,5 @@ export interface QAResponse {
   answer: string;
   citedReceiptIds: string[];
   breakdown: QABreakdownItem[];
+  verifiedCitedTotal?: number | null;
 }

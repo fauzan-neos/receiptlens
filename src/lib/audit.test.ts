@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildCsv, computeFlags, computeSplits, computeSummary } from "./audit.ts";
+import { buildExpenseReportPdf } from "./pdf.ts";
 import type { PolicyConfig, Receipt } from "./types.ts";
 
 const basePolicy: PolicyConfig = {
@@ -153,5 +154,11 @@ describe("ReceiptLens deterministic audit engine", () => {
     const csv = buildCsv([r1, r2], "USD", basePolicy);
     assert.ok(csv.includes("TOTAL,2 receipts"));
     assert.ok(csv.includes(",140,14,"));
+
+    const pdfBytes = buildExpenseReportPdf([r1, r2], "USD", basePolicy);
+    const pdfText = new TextDecoder().decode(pdfBytes);
+    assert.ok(pdfText.startsWith("%PDF-1.4"));
+    assert.ok(pdfText.includes("$140.00"));
+    assert.ok(pdfText.trimEnd().endsWith("%%EOF"));
   });
 });

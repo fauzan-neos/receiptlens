@@ -69,6 +69,7 @@ export function InsightsPanels({
           question: trimmed,
           receipts: receipts.map(({ previewDataUrl: _omit, ...rest }) => rest),
           targetCurrency,
+          policy,
         }),
       });
       const data = await res.json();
@@ -216,6 +217,18 @@ export function InsightsPanels({
                             </span>
                           </button>
                         ))}
+                        {item.res.verifiedCitedTotal !== null &&
+                          item.res.verifiedCitedTotal !== undefined && (
+                            <div className="flex items-center justify-between rounded-md bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
+                              <span>
+                                Verified sum ({item.res.citedReceiptIds.length} cited receipt
+                                {item.res.citedReceiptIds.length === 1 ? "" : "s"})
+                              </span>
+                              <span className="font-mono">
+                                {formatMoney(item.res.verifiedCitedTotal, targetCurrency)}
+                              </span>
+                            </div>
+                          )}
                       </div>
                     )}
 

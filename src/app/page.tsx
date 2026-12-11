@@ -67,6 +67,7 @@ export default function HomePage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fxTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -309,6 +310,34 @@ export default function HomePage() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleExportPdf() {
+    if (receipts.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const res = await fetch("/api/export/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          receipts: receipts.map(({ previewDataUrl: _omit, ...rest }) => rest),
+          targetCurrency,
+          policy,
+        }),
+      });
+      if (!res.ok) throw new Error("PDF export failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `receiptlens-expense-report-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setUploadErrors([err instanceof Error ? err.message : "Failed to export PDF"]);
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   function handleJumpToReceipt(id: string) {
     setHighlightedId(id);
     const el = document.getElementById(`receipt-${id}`);
@@ -370,12 +399,12 @@ export default function HomePage() {
 
           <button
             type="button"
-            disabled={receipts.length === 0}
-            onClick={() => window.print()}
+            disabled={receipts.length === 0 || exportingPdf}
+            onClick={handleExportPdf}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
           >
             <Printer className="h-3.5 w-3.5" />
-            Export PDF
+            {exportingPdf ? "Exporting..." : "Export PDF"}
           </button>
 
           {receipts.length > 0 && (

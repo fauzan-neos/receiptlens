@@ -1,5 +1,13 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
-import { CATEGORIES, type Category, type QAResponse, type Receipt, type ReceiptExtraction } from "./types";
+import { computeFlags } from "./audit";
+import {
+  CATEGORIES,
+  type Category,
+  type PolicyConfig,
+  type QAResponse,
+  type Receipt,
+  type ReceiptExtraction,
+} from "./types";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
@@ -215,40 +223,92 @@ const qaSchema: Schema = {
   required: ["answer", "citedReceiptIds", "breakdown"],
 };
 
+const DEFAULT_POLICY: PolicyConfig = {
+  enabled: true,
+  maxMealAmount: 50,
+  maxSingleExpense: 500,
+  blockAlcohol: true,
+};
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export async function answerSpendingQuestion(
   question: string,
   receipts: Receipt[],
-  targetCurrency: string
+  targetCurrency: string,
+  policy: PolicyConfig = DEFAULT_POLICY
 ): Promise<QAResponse> {
   const ai = getClient();
 
-  const compactReceipts = receipts.map((r) => ({
-    id: r.id,
-    fileName: r.fileName,
-    merchant: r.merchant,
-    date: r.date,
-    category: r.category,
-    originalTotal: r.total,
-    originalCurrency: r.currency,
-    convertedTotal: r.fx?.convertedTotal ?? null,
-    targetCurrency: r.fx?.targetCurrency ?? targetCurrency,
-    fxRate: r.fx?.rate ?? null,
-    fxRateDate: r.fx?.rateDate ?? null,
-    tax: r.tax,
-    paidBy: r.paidBy,
-    containsAlcohol: r.containsAlcohol,
-    isUnreadable: r.isUnreadable,
-    lineItems: r.lineItems,
-  }));
+  const byCategory: Record<string, number> = {};
+  const byMonth: Record<string, number> = {};
+  const byCategoryAndMonth: Record<string, number> = {};
+  const byPaidBy: Record<string, number> = {};
+  const flaggedReceiptIds: string[] = [];
+  let overallConvertedTotal = 0;
+
+  const compactReceipts = receipts.map((r) => {
+    const flags = computeFlags(r, receipts, policy);
+    if (flags.length > 0) flaggedReceiptIds.push(r.id);
+
+    const amt = r.fx?.convertedTotal ?? null;
+    if (amt !== null) {
+      overallConvertedTotal += amt;
+      byCategory[r.category] = round2((byCategory[r.category] ?? 0) + amt);
+      byPaidBy[r.paidBy] = round2((byPaidBy[r.paidBy] ?? 0) + amt);
+      if (r.date && r.date.length >= 7) {
+        const ym = r.date.slice(0, 7);
+        byMonth[ym] = round2((byMonth[ym] ?? 0) + amt);
+        const key = `${r.category}|${ym}`;
+        byCategoryAndMonth[key] = round2((byCategoryAndMonth[key] ?? 0) + amt);
+      }
+    }
+
+    return {
+      id: r.id,
+      fileName: r.fileName,
+      merchant: r.merchant,
+      date: r.date,
+      category: r.category,
+      originalTotal: r.total,
+      originalCurrency: r.currency,
+      convertedTotal: amt,
+      targetCurrency: r.fx?.targetCurrency ?? targetCurrency,
+      fxRate: r.fx?.rate ?? null,
+      fxRateDate: r.fx?.rateDate ?? null,
+      tax: r.tax,
+      paidBy: r.paidBy,
+      containsAlcohol: r.containsAlcohol,
+      isUnreadable: r.isUnreadable,
+      flags: flags.map((f) => `${f.code}: ${f.message}`),
+      lineItems: r.lineItems,
+    };
+  });
+
+  const precomputedTotals = {
+    targetCurrency,
+    overallConvertedTotal: round2(overallConvertedTotal),
+    byCategory,
+    byMonth,
+    byCategoryAndMonth,
+    byPaidBy,
+    flaggedReceiptIds,
+  };
 
   const prompt = [
-    `You are an expense report analyst. Answer the user's question ONLY using the receipts JSON below.`,
+    `You are an expense report analyst. Answer the user's question ONLY using the receipts JSON and precomputedTotals below.`,
     `Target reporting currency: ${targetCurrency}.`,
-    `Rules:`,
-    `1. Cite every receipt ID (e.g. R-001) that backs up your answer in citedReceiptIds and breakdown.`,
-    `2. Use the convertedTotal (${targetCurrency}) when summing across currencies, and note if any matching receipt is missing an amount or FX conversion.`,
-    `3. Never invent receipts or figures not present in the data. If nothing matches, say so clearly.`,
-    `4. Keep the answer concise, clear, and exact.`,
+    `STRICT RULES:`,
+    `1. NEVER do mental addition when a matching sum is in precomputedTotals — copy the exact precomputed number verbatim.`,
+    `2. Cite EVERY matching receipt ID (e.g. R-001) in citedReceiptIds and breakdown.`,
+    `3. Check the flags array when asked about issues, duplicates, mismatches, or policy violations.`,
+    `4. Mention clearly if any receipts are unreadable/missing amounts or flagged as duplicates.`,
+    `5. Never invent receipts or figures not present in the data. Keep the answer concise and exact.`,
+    ``,
+    `Precomputed Exact Totals (computed in code — trust these numbers):`,
+    JSON.stringify(precomputedTotals, null, 2),
     ``,
     `Receipts JSON:`,
     JSON.stringify(compactReceipts, null, 2),
@@ -272,11 +332,24 @@ export async function answerSpendingQuestion(
   if (!rawText) throw new Error("Empty Q&A response from Gemini");
 
   const parsed = JSON.parse(rawText) as QAResponse;
-  const validIds = new Set(receipts.map((r) => r.id));
+  const receiptMap = new Map(receipts.map((r) => [r.id, r]));
+  const citedReceiptIds = [...new Set((parsed.citedReceiptIds ?? []).filter((id) => receiptMap.has(id)))];
+
+  // Deterministic verification of the sum of all cited receipts
+  let sum = 0;
+  let hasConverted = false;
+  for (const id of citedReceiptIds) {
+    const val = receiptMap.get(id)?.fx?.convertedTotal;
+    if (typeof val === "number" && Number.isFinite(val)) {
+      sum += val;
+      hasConverted = true;
+    }
+  }
 
   return {
     answer: parsed.answer || "No answer generated.",
-    citedReceiptIds: (parsed.citedReceiptIds ?? []).filter((id) => validIds.has(id)),
-    breakdown: (parsed.breakdown ?? []).filter((item) => validIds.has(item.receiptId)),
+    citedReceiptIds,
+    breakdown: (parsed.breakdown ?? []).filter((item) => receiptMap.has(item.receiptId)),
+    verifiedCitedTotal: hasConverted ? round2(sum) : null,
   };
 }
