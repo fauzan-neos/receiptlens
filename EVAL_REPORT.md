@@ -1,11 +1,11 @@
 # ReceiptLens — End-to-End Evaluation Report
 
-**Run Timestamp:** 2026-12-11T16:58:10.978Z
+**Run Timestamp:** 2026-12-11T17:27:47.259Z
 **Model:** `gemini-3.5-flash-lite`
 **Reporting Currency:** USD
 **Receipt Extraction & Audit Score:** 12/12
-**Grounded Q&A Score:** 10/10
-**Multi-Script PDF Export Valid:** PASS (9822 bytes)
+**Grounded Q&A Score:** 11/11
+**Multi-Script PDF Export Valid:** PASS (9825 bytes)
 
 ## 1. Receipt Edge-Case Results
 
@@ -30,8 +30,9 @@
 |---|---|---|---|
 | What is the total spending across all receipts in USD? | E-001, E-002, E-003, E-004, E-005, E-006, E-007, E-008, E-009, E-010, E-011, E-012 | 956.76 | PASS |
 | How much did we spend on Meals? | E-001, E-003, E-004, E-005, E-006, E-011 | 118.45 | PASS |
+| How much did we spend on Meals (excluding duplicates)? | E-001, E-003, E-004, E-005, E-006, E-011 | 102.64 | PASS |
 | How much did we spend on Meals in March 2025? | E-001, E-003, E-004, E-005, E-006, E-011 | 118.45 | PASS |
-| How much did Alice pay in total? | E-001, E-003, E-005, E-007, E-009 | 103.33 | PASS |
+| How much did Alice pay in total? | E-001, E-003, E-005, E-007, E-009, E-011 | 119.14 | PASS |
 | How much did Bob pay in total? | E-002, E-004, E-006, E-008, E-010, E-012 | 837.62 | PASS |
 | Which single receipt cost the most? | E-008 | 669.79 | PASS |
 | Which receipts are flagged as duplicates? | E-003, E-011 | 31.62 | PASS |

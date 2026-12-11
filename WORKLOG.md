@@ -148,3 +148,11 @@
 - **Purpose / Impact:** Raises polish, UX completeness, and regression safety.
 - **Files touched:** `src/components/ReceiptCard.tsx`, `src/app/page.tsx`, `src/lib/audit.test.ts`.
 - **Verification:** Running typecheck + 16 unit tests + commit next.
+
+## [2026-12-12 00:28 WIB] Step 6 — Live E2E Regression Evaluation Passed 100% (12/12 Receipts, 11/11 Q&A)
+
+- **What was done:** Added an 11th grounded Q&A check (`excludeDuplicates=true` on Meals, verifying exact exclusion of the `$15.81` fuzzy duplicate `E-011` -> `$102.64` vs `$118.45`) to `scripts/eval-receipts.mjs`, re-ran the full live evaluation against Gemini + Frankfurter + jsDelivr Currency APIs, and staged 4 edge-case PNGs in the workspace scratch directory so the `browser` subagent can test direct `<input type="file">` uploads cleanly.
+- **Why it was done:** Verifies no regressions across all 12 hard receipts and proves the new Q&A duplicate-exclusion sync matches deterministic code totals.
+- **Purpose / Impact:** Objective proof that every Round 2 backend and AI improvement passes end-to-end.
+- **Files touched:** `scripts/eval-receipts.mjs`, `EVAL_REPORT.md`, `WORKLOG.md`.
+- **Verification:** `node --experimental-strip-types scripts/eval-receipts.mjs` -> `Receipts 12/12, Q&A 11/11, PDF=true`.

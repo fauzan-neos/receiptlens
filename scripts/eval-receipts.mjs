@@ -234,6 +234,10 @@ async function runEval() {
         .reduce((s, r) => s + r.fx.convertedTotal, 0) * 100
     ) / 100;
 
+  const summaryExcluded = computeSummary(receipts, POLICY, true);
+  const mealsExcludedTotal =
+    summaryExcluded.byCategory.find((c) => c.category === "Meals")?.amount ?? 0;
+
   const qaChecks = [
     {
       q: "What is the total spending across all receipts in USD?",
@@ -242,6 +246,11 @@ async function runEval() {
     {
       q: "How much did we spend on Meals?",
       expectNum: mealsTotal,
+    },
+    {
+      q: "How much did we spend on Meals (excluding duplicates)?",
+      expectNum: mealsExcludedTotal,
+      excludeDuplicates: true,
     },
     {
       q: "How much did we spend on Meals in March 2025?",
@@ -281,7 +290,13 @@ async function runEval() {
   const qaResults = [];
   let qaPassed = 0;
   for (const qc of qaChecks) {
-    const res = await answerSpendingQuestion(qc.q, receipts, TARGET_CURRENCY, POLICY);
+    const res = await answerSpendingQuestion(
+      qc.q,
+      receipts,
+      TARGET_CURRENCY,
+      POLICY,
+      Boolean(qc.excludeDuplicates)
+    );
     const errs = [];
     if (qc.expectNum !== undefined) {
       const targetStr = qc.expectNum.toFixed(2);
