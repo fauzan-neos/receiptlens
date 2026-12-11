@@ -65,3 +65,17 @@
 - **Purpose / Impact:** Raises Usefulness (15%) and polish across desktop/mobile, keeps totals consistent across KPIs/charts/split/CSV/PDF when duplicates exist.
 - **Files touched:** `src/app/icon.svg`, `src/lib/audit.ts`, `src/lib/pdf.ts`, `src/app/api/export/pdf/route.ts`, `src/components/ReceiptCard.tsx`, `src/components/InsightsPanels.tsx`, `src/app/page.tsx`.
 - **Verification:** Running typecheck, unit tests, and production build next, followed by live browser verification.
+
+## [2026-12-12 00:10 WIB] Phase 4 (Part B) & Phase 5 — Browser Audit, Accessibility Polish, Expanded Tests, Demo Script & README
+
+- **What was done:**
+  1. Built production bundle and ran a full 10-step live browser audit on `http://localhost:3010` via the existing `browser` subagent: initial load, 5-sample extraction, filters/search, duplicate banner/exclude/remove, inline edit recalculation, USD->EUR->USD historical FX switch, grounded Q&A + citation jump, Charts & Policy, Split Costs, direct PDF/CSV export, and mobile responsive + Lighthouse audit.
+  2. All 10 browser steps passed with **0 console errors, 0 404s, 0 hydration warnings, 0 form-field issues**, Lighthouse Best Practices **100**, SEO **100**, Accessibility **89**.
+  3. Fixed all 3 Lighthouse accessibility items plus narrow-viewport alignment: added `aria-label` to remove-member buttons, fixed heading hierarchy (`h3` -> `h2`) in `InsightsPanels.tsx`, improved `"No line items"` text contrast (`text-slate-600`) and right-aligned wrapped price block (`ml-auto`) in `ReceiptCard.tsx`.
+  4. Upgraded `public/samples/01-tokyo-ramen-jp.png` from Romaji to authentic Japanese Kanji/Kana (`Meiryo` font) so Gemini detects `ja` natively during judge tests.
+  5. Expanded `src/lib/audit.test.ts` from 6 to **12 deterministic unit tests** covering tip+discount math, fuzzy duplicates, duplicate exclusion across summary/splits/CSV/PDF, `formatRate`, offline FX checks, and 26-receipt multi-page PDF pagination + umlaut transliteration.
+  6. Authored `DEMO_SCRIPT.md` (2m 45s demo video script) and updated `README.md` with Mermaid architecture diagram, live eval scores, judge walkthrough, and Vercel deploy guide.
+- **Why it was done:** Closes every accessibility/contrast warning reported by Lighthouse, guarantees deterministic coverage across all new features, and equips the team with a complete submission package.
+- **Purpose / Impact:** Maximizes Engineering (20%), Usefulness (15%), and Demo (10%) scores while keeping the codebase lean and zero-bloat.
+- **Files touched:** `src/components/ReceiptCard.tsx`, `src/components/InsightsPanels.tsx`, `scripts/generate-samples.ps1`, `public/samples/01-tokyo-ramen-jp.png`, `src/lib/audit.test.ts`, `DEMO_SCRIPT.md`, `README.md`.
+- **Verification:** Running `npm test` (12 tests) and final `npm run build` next, followed by the final comprehensive all-features verification and honest gap audit requested by the user.

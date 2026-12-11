@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildCsv, computeFlags, computeSplits, computeSummary } from "./audit.ts";
+import {
+  buildCsv,
+  computeFlags,
+  computeSplits,
+  computeSummary,
+  formatRate,
+  getDuplicateCopyIds,
+} from "./audit.ts";
+import { lookupExchangeRate } from "./fx.ts";
 import { buildExpenseReportPdf } from "./pdf.ts";
 import type { PolicyConfig, Receipt } from "./types.ts";
 
@@ -22,9 +30,10 @@ function makeReceipt(overrides: Partial<Receipt>): Receipt {
     total: 2860,
     subtotal: 2600,
     tax: 260,
+    tip: null,
     currency: "JPY",
     category: "Meals",
-    language: "Japanese",
+    language: "ja",
     containsAlcohol: false,
     lineItems: [
       { description: "Ramen x2", amount: 2160 },
@@ -42,10 +51,10 @@ function makeReceipt(overrides: Partial<Receipt>): Receipt {
     unreadableReason: null,
     fx: {
       targetCurrency: "USD",
-      rate: 0.0067,
+      rate: 0.006727,
       rateDate: "2025-03-14",
-      convertedTotal: 19.16,
-      convertedTax: 1.74,
+      convertedTotal: 19.24,
+      convertedTax: 1.75,
       source: "Frankfurter (ECB)",
     },
     paidBy: "Alice",
@@ -54,23 +63,70 @@ function makeReceipt(overrides: Partial<Receipt>): Receipt {
   };
 }
 
-describe("ReceiptLens deterministic audit engine", () => {
+describe("ReceiptLens deterministic audit, FX, split, and export engine", () => {
   it("passes a clean tax-exclusive receipt with zero flags", () => {
     const r = makeReceipt({});
     assert.deepEqual(computeFlags(r, [r], basePolicy), []);
   });
 
-  it("detects exact file duplicates and content duplicates", () => {
+  it("handles negative discount line items and separate restaurant tip without false mismatch", () => {
+    const r = makeReceipt({
+      merchant: "Noodle Bar SF",
+      currency: "USD",
+      total: 46.15,
+      subtotal: 35,
+      tax: 3.15,
+      tip: 8.0,
+      lineItems: [
+        { description: "Noodles", amount: 24.0 },
+        { description: "Dumplings", amount: 16.0 },
+        { description: "Promo Discount", amount: -5.0 },
+      ],
+      fx: {
+        targetCurrency: "USD",
+        rate: 1,
+        rateDate: "2025-03-19",
+        convertedTotal: 46.15,
+        convertedTax: 3.15,
+        source: "Same currency",
+      },
+    });
+    assert.deepEqual(computeFlags(r, [r], basePolicy), []);
+  });
+
+  it("detects exact file duplicates via SHA-256 hash", () => {
     const r1 = makeReceipt({ id: "R-001", fileHash: "same-hash" });
     const r2 = makeReceipt({ id: "R-002", fileHash: "same-hash" });
     const flags = computeFlags(r2, [r1, r2], basePolicy);
     assert.ok(flags.some((f) => f.code === "duplicate"));
   });
 
-  it("detects line-item total mismatch", () => {
+  it("detects fuzzy content duplicates even with different file hashes", () => {
+    const r1 = makeReceipt({
+      id: "R-001",
+      fileHash: "hash-a",
+      merchant: "Bäckerei Müller Berlin",
+      date: "2025-03-17",
+      total: 14.5,
+      currency: "EUR",
+    });
+    const r2 = makeReceipt({
+      id: "R-002",
+      fileHash: "hash-b",
+      merchant: "Bäckerei Müller Berlin!",
+      date: "2025-03-17",
+      total: 14.5,
+      currency: "EUR",
+    });
+    const flags = computeFlags(r2, [r1, r2], basePolicy);
+    assert.ok(flags.some((f) => f.code === "duplicate"));
+  });
+
+  it("detects line-item total mismatch accurately", () => {
     const r = makeReceipt({
       total: 19.5,
       tax: 1.05,
+      tip: null,
       currency: "USD",
       lineItems: [
         { description: "Coffee", amount: 6.5 },
@@ -115,6 +171,72 @@ describe("ReceiptLens deterministic audit engine", () => {
     assert.equal(policyFlags.length, 2);
   });
 
+  it("excludes duplicate copies consistently across summary, splits, CSV, and PDF", () => {
+    const r1 = makeReceipt({
+      id: "R-001",
+      fileHash: "dup-hash",
+      paidBy: "Alice",
+      fx: {
+        targetCurrency: "USD",
+        rate: 1,
+        rateDate: "2025-03-14",
+        convertedTotal: 100,
+        convertedTax: 10,
+        source: "Same currency",
+      },
+    });
+    const r2 = makeReceipt({
+      id: "R-002",
+      fileHash: "dup-hash",
+      paidBy: "Alice",
+      fx: {
+        targetCurrency: "USD",
+        rate: 1,
+        rateDate: "2025-03-14",
+        convertedTotal: 100,
+        convertedTax: 10,
+        source: "Same currency",
+      },
+    });
+
+    const dupIds = getDuplicateCopyIds([r1, r2]);
+    assert.deepEqual([...dupIds], ["R-002"]);
+
+    const summaryIncluded = computeSummary([r1, r2], basePolicy, false);
+    const summaryExcluded = computeSummary([r1, r2], basePolicy, true);
+    assert.equal(summaryIncluded.totalConverted, 200);
+    assert.equal(summaryExcluded.totalConverted, 100);
+
+    const splitExcluded = computeSplits([r1, r2], ["Alice", "Bob"], true);
+    assert.equal(splitExcluded.totalSplit, 100);
+    assert.deepEqual(splitExcluded.settlements, [{ from: "Bob", to: "Alice", amount: 50 }]);
+
+    const csvExcluded = buildCsv([r1, r2], "USD", basePolicy, true);
+    assert.ok(csvExcluded.includes("No (duplicate)"));
+    assert.ok(csvExcluded.includes(",100,10,"));
+
+    const pdfExcluded = new TextDecoder().decode(
+      buildExpenseReportPdf([r1, r2], "USD", basePolicy, true)
+    );
+    assert.ok(pdfExcluded.includes("Excluded dup"));
+    assert.ok(pdfExcluded.includes("$100.00"));
+  });
+
+  it("formats small FX rates with 6 decimals and standard rates with 4 decimals", () => {
+    assert.equal(formatRate(0.00006056), "0.000061");
+    assert.equal(formatRate(0.0067266), "0.006727");
+    assert.equal(formatRate(1.09182), "1.0918");
+  });
+
+  it("handles same-currency and invalid-currency FX lookups deterministically offline", async () => {
+    const same = await lookupExchangeRate("2025-03-14", "usd", "USD");
+    assert.equal(same?.rate, 1);
+    assert.equal(same?.source, "Same currency");
+
+    const invalid = await lookupExchangeRate("2025-03-14", "NOTACURRENCY", "USD");
+    assert.equal(invalid, null);
+  });
+
   it("computes exact multi-person cost splits and CSV totals", () => {
     const r1 = makeReceipt({
       id: "R-001",
@@ -154,11 +276,31 @@ describe("ReceiptLens deterministic audit engine", () => {
     const csv = buildCsv([r1, r2], "USD", basePolicy);
     assert.ok(csv.includes("TOTAL,2 receipts"));
     assert.ok(csv.includes(",140,14,"));
+  });
 
-    const pdfBytes = buildExpenseReportPdf([r1, r2], "USD", basePolicy);
+  it("generates valid multi-page PDF with clean umlaut transliteration", () => {
+    const batch = Array.from({ length: 26 }, (_, idx) =>
+      makeReceipt({
+        id: `R-${String(idx + 1).padStart(3, "0")}`,
+        fileHash: `hash-${idx + 1}`,
+        merchant: idx === 0 ? "Bäckerei Müller Berlin" : `Merchant ${idx + 1}`,
+        fx: {
+          targetCurrency: "USD",
+          rate: 1,
+          rateDate: "2025-03-17",
+          convertedTotal: 10,
+          convertedTax: 1,
+          source: "Same currency",
+        },
+      })
+    );
+
+    const pdfBytes = buildExpenseReportPdf(batch, "USD", basePolicy);
     const pdfText = new TextDecoder().decode(pdfBytes);
     assert.ok(pdfText.startsWith("%PDF-1.4"));
-    assert.ok(pdfText.includes("$140.00"));
+    assert.ok(pdfText.includes("/Count 2"));
+    assert.ok(pdfText.includes("Backerei Muller Berlin"));
+    assert.ok(pdfText.includes("$260.00"));
     assert.ok(pdfText.trimEnd().endsWith("%%EOF"));
   });
 });

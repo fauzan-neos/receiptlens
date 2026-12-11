@@ -125,7 +125,7 @@ export function ReceiptCard({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           <div className="text-right">
             <div
               className={`text-base font-bold ${
@@ -361,7 +361,7 @@ export function ReceiptCard({
               {showItems ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           ) : (
-            <div className="w-full rounded-lg border border-dashed border-slate-200 px-2.5 py-1.5 text-center text-xs text-slate-400">
+            <div className="w-full rounded-lg border border-dashed border-slate-200 px-2.5 py-1.5 text-center text-xs text-slate-600">
               No line items
             </div>
           )}

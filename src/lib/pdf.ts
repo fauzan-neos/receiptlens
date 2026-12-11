@@ -186,7 +186,7 @@ export function buildExpenseReportPdf(
       r.total !== null && r.currency ? formatMoney(r.total, r.currency) : "Missing";
     const fxText = r.fx ? `${formatRate(r.fx.rate)} (${r.fx.rateDate})` : "Unconverted";
     const convText = duplicateCopyIds.has(r.id)
-      ? "Excluded (dup)"
+      ? "Excluded dup"
       : r.fx
         ? formatMoney(r.fx.convertedTotal, targetCurrency)
         : "-";

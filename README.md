@@ -2,77 +2,96 @@
 
 **Track:** PS-02 — AI for Work (Edvinci AI Hackathon)
 
-Turn a pile of multilingual receipts (photos, screenshots, PDFs) into an audited, multi-currency expense report with historical exchange rates, problem flags, inline human corrections, grounded spending Q&A, spending policy checks, charts, cost splitting, and CSV/PDF export.
+Turn a pile of multilingual receipts (photos, screenshots, PDFs) into an audited, multi-currency expense report with real historical exchange rates, deterministic problem flagging, inline human corrections, grounded spending Q&A, spending policy checks, charts, cost splitting, and instant CSV/PDF export.
 
 ## Problem & Who It's For
 
-Freelancers, small teams, startups, and student event treasurers deal with messy receipts across languages, currencies, date formats, and tax systems. Manual spreadsheet entry is slow and error-prone, and asking an LLM to do currency math produces silent hallucinations.
+Freelancers, small teams, startups, and student event treasurers deal with messy receipts across languages, currencies, date formats, and tax systems. Manual spreadsheet entry is slow and error-prone, and asking a general LLM to do currency conversions or sum floats produces silent hallucinations.
 
-**ReceiptLens** splits the job cleanly between AI and deterministic code:
-- **Gemini (`gemini-3.5-flash-lite`)** reads photos/PDFs into strict JSON with per-field confidence scores and answers grounded Q&A linking every figure back to exact receipt IDs.
-- **Deterministic server & client code** performs all historical FX conversions (via real exchange-rate APIs), SHA-256 + content duplicate detection, line-item math audits, spending policy checks, cost splits, and CSV/PDF totals.
+**ReceiptLens** enforces a strict boundary between AI and deterministic code:
+- **Multimodal AI (`@google/genai`, `gemini-3.5-flash-lite` with automatic fallback to `gemini-3.5-flash` & `gemini-3.1-flash-lite`)** reads images and multi-page PDFs into strict JSON with per-field confidence scores, and answers spending Q&A grounded in cited receipt IDs.
+- **Deterministic Code** performs all historical FX conversions via live exchange-rate APIs, SHA-256 + content duplicate detection, tip/discount-aware line-item math audits, spending policy enforcement, cost-split settlements, Q&A sum verification, and CSV/PDF generation.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U["Browser UI (Next.js 15)"] -->|"Canvas resize >1.2MB + SHA-256 hash"| E["POST /api/extract"]
+  E -->|"Structured JSON + fallback"| G["Gemini API"]
+  E -->|"Exact receipt date"| FX["Frankfurter ECB + jsDelivr Fallback"]
+  U -->|"Manual edit / currency switch"| FXR["POST /api/fx"]
+  U -->|"Question + precomputed totals"| QA["POST /api/ask"]
+  U -->|"Direct binary PDF"| PDF["POST /api/export/pdf"]
+```
 
 ## Features
 
-### Core Requirements
-1. **Batch Multi-Format Upload:** Drag & drop JPG, PNG, WebP, and PDF receipts simultaneously (processed with controlled concurrency and automatic retry on HTTP 429).
-2. **Structured Extraction:** Extracts `merchant`, `date`, `total`, `subtotal`, `tax`, `currency`, `category`, `language`, and `lineItems` with 0–100% confidence per field.
-3. **Real Historical FX Conversion:** Converts every receipt into the user's chosen reporting currency using the exact receipt date via **Frankfurter API (ECB)** (with automatic fallback to `@fawazahmed0/currency-api` for non-ECB currencies). Never lets the LLM guess exchange rates.
-4. **Automated Problem Flagging:**
-   - Exact file duplicates (SHA-256 hash) and content duplicates (same merchant + date + total + currency)
-   - Blurry / cropped / unreadable receipts (`null` fields, never invented numbers)
-   - Missing required fields (`merchant`, `date`, `total`, `currency`)
-   - Line-item math mismatches (supports both tax-inclusive and tax-exclusive receipts)
-   - Low-confidence fields (<70%)
-5. **Human-in-the-Loop Inline Review:** Edit any extracted field directly in the card; FX conversions, audit flags, charts, and report totals recalculate immediately.
-6. **Grounded Spending Q&A:** Ask natural-language questions (*"How much did we spend on Meals?"*) and click cited receipt chips (`R-001`, `R-002`) to jump straight to the underlying receipts.
-7. **CSV & PDF Export:** One-click RFC 4180 CSV download (with totals row) and clean print-to-PDF executive report (`@media print`).
+### Core Requirements (All 7 Must-Haves)
+1. **Batch Multi-Format Upload:** Drag & drop JPG, PNG, WebP, and multi-page PDF receipts simultaneously. Large smartphone photos (>1.2 MB) are compressed client-side via `<canvas>` (staying under Vercel's 4.5 MB serverless limit) while preserving original SHA-256 hashes. Failed uploads include per-file **Retry** and **Retry All** buttons.
+2. **Multilingual Structured Extraction:** Extracts `merchant`, `date`, `total`, `subtotal`, `tax`, `tip`, `currency`, `category`, `language`, and `lineItems` with 0–100% confidence per field (tested on Japanese Kanji, French, German umlauts/commas, Indonesian dot-thousands, Vietnamese Dong, GBP, SGD, and USD).
+3. **Real Historical FX Conversion:** Converts every receipt into the chosen reporting currency using the receipt's exact date via **Frankfurter API (ECB)** with automatic fallback to **`@fawazahmed0/currency-api`** for non-ECB currencies (e.g., VND). Weekend/holiday dates automatically surface the nearest business-day note.
+4. **Automated Deterministic Auditing:**
+   - **Duplicates:** Exact SHA-256 hash match + fuzzy content match (same merchant, date, total, currency across different files), with 1-click **Remove Duplicates** and **Exclude duplicates from total**.
+   - **Blurry / Cropped / Non-Receipts:** Left `null` with `0%` confidence and flagged `unreadable` / `missing_fields` — numbers are never invented.
+   - **Line-Item Math Audit:** Validates tax-inclusive, tax-exclusive, negative discounts, and separate restaurant tips; flags genuine total mismatches.
+   - **Low-Confidence Review:** Highlights fields below 70% confidence until verified by the user.
+5. **Inline Human Review + Filters:** Edit any field inline (`Edited` badge replaces AI confidence) and watch FX conversions, flags, charts, and totals update live. Filter by `All` / `Flagged`, category, or merchant search.
+6. **Grounded Spending Q&A:** Precomputes exact category, month, payer, and overall totals in code before calling Gemini, displays clickable receipt citation chips (`R-001`) that jump/highlight the card, and renders a deterministic **Verified sum** badge.
+7. **Instant CSV & Multi-Page PDF Export:** One-click RFC 4180 CSV download and zero-dependency Landscape PDF 1.4 export (with Unicode diacritic transliteration, FX rates, flags, and exact TOTAL row).
 
 ### Bonus Features
-- **Spending Policy Checks:** Configure per-meal caps, single-receipt limits, and alcohol flagging.
-- **Spending Summary Charts:** Visual breakdowns by category and by ISO week.
-- **Team Cost Splitting:** Assign who paid each receipt and compute minimal *"Who owes whom"* reimbursements.
+- **Spending Policy Checks:** Live-configurable per-meal limit, single-receipt cap, and alcohol flagging.
+- **Spending Summary Charts:** Visual breakdowns by Category and ISO Week.
+- **Team Cost Splitting:** Assign payers per receipt and compute minimal *"Who owes whom"* settlement transfers.
 
-## Guardrails
+## Verified Evaluation & Test Results
 
-- **Never invent numbers:** Gemini is instructed to leave unreadable fields `null`, set confidence to `0`, and flag `isUnreadable: true`.
-- **Real FX math in code:** All currency conversions run server-side against live historical rate APIs (`src/lib/fx.ts`).
-- **Synthetic test data only:** All 5 bundled sample receipts in `public/samples/` are synthetic — no real personal data.
-- **Server-side API key:** `GEMINI_API_KEY` stays strictly inside Next.js API routes.
+Full logs and detailed per-case tables are recorded in [EVAL_REPORT.md](EVAL_REPORT.md) and [WORKLOG.md](WORKLOG.md):
+
+| Verification Suite | Scope | Result |
+|---|---|---|
+| **Deterministic Unit Tests (`npm test`)** | Audit flags, tips/discounts, fuzzy duplicates, duplicate exclusion, FX helpers, splits, CSV, multi-page PDF | **12/12 PASS** |
+| **Live Edge-Case E2E Eval (`scripts/eval-receipts.mjs`)** | 12 hard receipts (Kanji JPY, IDR dots, German commas, VND non-ECB, Sunday GBP FX, discount+tip, zero-tax SGD, 2-page PDF, tilted photo, Uber screenshot, fuzzy duplicate, non-receipt) | **12/12 PASS** |
+| **Live Grounded Q&A Eval** | 10 questions (totals, Meals, March Meals, Alice/Bob splits, max receipt, duplicates, policy cap, non-receipt, zero-match Antarctica) | **10/10 PASS** |
+| **Live Production Browser Audit** | All 10 interactive flows (load samples, filters, duplicate banner/remove, inline edit, EUR switch, Q&A jump, charts, split, PDF/CSV export, mobile viewport) | **10/10 PASS** (0 console errors, 0 404s, Best Practices 100, SEO 100) |
 
 ## How to Test (Judge Checklist)
 
-You can click **Load 5 Samples** in the top bar (which feeds the bundled files in `public/samples/` through the real `/api/extract` pipeline), or upload them manually:
+Click **Load 5 Samples** in the top bar (sends all 5 bundled synthetic files in `public/samples/` through the real `/api/extract` pipeline), or upload them manually:
 
-1. **Multilingual & multi-currency + PDF:** Upload `01-tokyo-ramen-jp.png` (Japanese, JPY), `02-paris-hotel-fr.pdf` (French PDF, EUR), `03-jakarta-dinner-id.png` (Indonesian, IDR), and `04-coffee-mismatch-us.png` (English, USD). Verify historical FX rates and the line-item math mismatch warning on `04-coffee-mismatch-us.png`.
-2. **Blurry / cropped receipt:** Upload `05-blurry-cropped.png` and verify it is flagged as `unreadable` / `missing_fields` rather than guessed.
-3. **Duplicate detection:** Upload `01-tokyo-ramen-jp.png` a second time and verify the duplicate warning appears.
-4. **Manual correction:** Edit any field (e.g., fix the total on `04-coffee-mismatch-us.png` or fill in `05-blurry-cropped.png`) and watch the converted amount, flags, and report totals update live.
-5. **Grounded Q&A:** Ask *"How much did we spend on Meals?"* or *"Which receipts have issues?"* and click the cited receipt badges to jump to the source receipt.
-6. **Download & verify:** Click **Export CSV** or **Export PDF** and confirm the itemized converted amounts sum to the reported total.
+1. **Multilingual + multi-currency + PDF:** `01-tokyo-ramen-jp.png` (Japanese Kanji, JPY), `02-paris-hotel-fr.pdf` (French PDF, EUR), `03-jakarta-dinner-id.png` (Indonesian, IDR — also triggers alcohol + meal cap policy flags), and `04-coffee-mismatch-us.png` (USD — triggers `total_mismatch`).
+2. **Blurry / cropped receipt:** `05-blurry-cropped.png` is flagged `unreadable` + `missing_fields` with zero guessed numbers.
+3. **Duplicate warning:** Upload `01-tokyo-ramen-jp.png` a second time -> amber Duplicate Banner appears with 1-click **Exclude from total** and **Remove Duplicates**.
+4. **Manual correction:** Edit `04-coffee-mismatch-us.png` Original Total from `19.5` to `13.05` -> `total_mismatch` disappears and report totals update live.
+5. **Grounded Q&A:** Ask *"How much did we spend on Meals?"* -> verify exact **Verified sum** and click any cited receipt chip (`R-001`) to highlight the source receipt.
+6. **Download & verify:** Click **Export CSV** or **Export PDF** and confirm itemized converted amounts sum exactly to the `TOTAL` row.
 
-## Local Setup
+## Local Setup & Vercel Deployment
 
 ```bash
 git clone <your-repo-url>
 cd receiptlens
 npm install
 cp .env.example .env.local
-# Add your GEMINI_API_KEY to .env.local
+# Add GEMINI_API_KEY=<your key from https://aistudio.google.com/apikey>
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-### Run Unit Tests
+### Commands
+- `npm test` — Run 12 deterministic unit tests (offline, zero external test framework)
+- `npm run build` — Production build + strict TypeScript check
+- `node --experimental-strip-types scripts/eval-receipts.mjs` — Run live 12-receipt + 10-Q&A end-to-end evaluation (requires `GEMINI_API_KEY`)
 
-```bash
-npm test
-```
+### Deploy to Vercel
+1. Push repository to GitHub and import into Vercel.
+2. Add environment variable `GEMINI_API_KEY` in Vercel Project Settings.
+3. Deploy — API routes include `maxDuration = 60` and client-side image compression keeps phone photos safely below Vercel's 4.5 MB limit.
 
 ## AI & Tools Used
 
-- **Next.js 15 (App Router) + Tailwind CSS v4** — Full-stack web app & serverless API routes
-- **Google Gemini API (`@google/genai`, `gemini-3.5-flash-lite`)** — Multimodal receipt extraction (images & PDFs) with `responseSchema` structured JSON output, plus grounded spending Q&A
+- **Next.js 15 (App Router) + React 19 + Tailwind CSS v4**
+- **Google Gemini API (`@google/genai`)** — `gemini-3.5-flash-lite` primary with automatic failover to `gemini-3.5-flash` and `gemini-3.1-flash-lite`
 - **Frankfurter API (`api.frankfurter.dev`)** + **Currency API (`@fawazahmed0/currency-api`)** — Historical exchange rates in code
-- **Node.js built-in `crypto` & `node:test`** — SHA-256 duplicate hashing and deterministic audit unit tests
+- **Node.js built-in `crypto` & `node:test`** — SHA-256 duplicate hashing and deterministic test suite

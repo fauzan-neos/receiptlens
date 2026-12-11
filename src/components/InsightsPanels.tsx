@@ -265,9 +265,9 @@ export function InsightsPanels({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* By Category */}
             <div>
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Spending by Category ({targetCurrency})
-              </h3>
+              </h2>
               {summary.byCategory.length === 0 ? (
                 <p className="text-xs text-slate-400">No converted receipts yet.</p>
               ) : (
@@ -296,9 +296,9 @@ export function InsightsPanels({
 
             {/* By Week */}
             <div>
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Spending by Week ({targetCurrency})
-              </h3>
+              </h2>
               {summary.byWeek.length === 0 ? (
                 <p className="text-xs text-slate-400">No dated receipts yet.</p>
               ) : (
@@ -408,9 +408,9 @@ export function InsightsPanels({
         {tab === "split" && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Trip / Team Members
-              </h3>
+              </h2>
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {people.map((p) => (
                   <span
@@ -421,8 +421,9 @@ export function InsightsPanels({
                     {people.length > 1 && (
                       <button
                         type="button"
+                        aria-label={`Remove ${p}`}
                         onClick={() => removePerson(p)}
-                        className="text-slate-400 hover:text-rose-600"
+                        className="text-slate-500 hover:text-rose-600"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -494,9 +495,9 @@ export function InsightsPanels({
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Who Owes Whom
-              </h3>
+              </h2>
               <p className="mb-3 text-xs text-slate-500">
                 Assign &ldquo;Paid By&rdquo; on each receipt below to calculate exact reimbursements.
               </p>

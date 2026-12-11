@@ -1,4 +1,4 @@
-Add-Type -AssemblyName System.Drawing
+﻿Add-Type -AssemblyName System.Drawing
 
 $outDir = "D:\fauzan\project\hackathon\receiptlens\public\samples"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -9,7 +9,8 @@ function New-ReceiptPng {
         [string[]]$Lines,
         [int]$Width = 520,
         [int]$Height = 680,
-        [bool]$BlurAndCrop = $false
+        [bool]$BlurAndCrop = $false,
+        [string]$FontName = "Consolas"
     )
     $bmp = New-Object System.Drawing.Bitmap($Width, $Height)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -21,9 +22,9 @@ function New-ReceiptPng {
     $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(215, 210, 200), 2)
     $g.DrawRectangle($pen, 12, 12, $Width - 24, $Height - 24)
 
-    $fontTitle = New-Object System.Drawing.Font("Consolas", 16, [System.Drawing.FontStyle]::Bold)
-    $fontBody = New-Object System.Drawing.Font("Consolas", 12, [System.Drawing.FontStyle]::Regular)
-    $fontBold = New-Object System.Drawing.Font("Consolas", 13, [System.Drawing.FontStyle]::Bold)
+    $fontTitle = New-Object System.Drawing.Font($FontName, 16, [System.Drawing.FontStyle]::Bold)
+    $fontBody = New-Object System.Drawing.Font($FontName, 12, [System.Drawing.FontStyle]::Regular)
+    $fontBold = New-Object System.Drawing.Font($FontName, 13, [System.Drawing.FontStyle]::Bold)
     $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(30, 30, 35))
 
     $y = 36
@@ -76,26 +77,26 @@ function New-ReceiptPng {
     $bmp.Dispose()
 }
 
-# 1. Japanese receipt (JPY)
-New-ReceiptPng -Path "$outDir\01-tokyo-ramen-jp.png" -Lines @(
-    "#ICHIRAN RAMEN SHIBUYA",
-    "Tokyo, Shibuya-ku 1-22-7",
-    "RYOUSHUUSHO (RECEIPT)",
-    "--------------------------------------",
-    "HIDZUKE / Date: 2025-03-14 19:42",
-    "Receipt No: JP-88412",
-    "--------------------------------------",
-    "Tonkotsu Ramen x2        JPY  2,160",
-    "Matcha Almond Pudding    JPY    440",
-    "--------------------------------------",
-    "Shoukei (Subtotal)       JPY  2,600",
-    "Shouhizei (Tax 10%)      JPY    260",
-    "======================================",
-    "*GOUKEI (TOTAL)          JPY  2,860",
-    "======================================",
-    "Payment: IC Card (Suica)",
-    "Arigatou gozaimashita!"
-) -Height 560
+# 1. Japanese receipt (JPY, genuine Kanji/Kana)
+New-ReceiptPng -Path "$outDir\01-tokyo-ramen-jp.png" -FontName "Meiryo" -Lines @(
+    "#一蘭 渋谷店 (ICHIRAN RAMEN)",
+    "東京都渋谷区神南 1-22-7",
+    "領収書 (RECEIPT)",
+    "----------------------------------",
+    "日付: 2025年03月14日 19:42",
+    "伝票番号: JP-88412",
+    "----------------------------------",
+    "天然とんこつラーメン x2   ¥2,160",
+    "抹茶杏仁豆腐               ¥440",
+    "----------------------------------",
+    "小計 (Subtotal)          ¥2,600",
+    "消費税 (Tax 10%)           ¥260",
+    "==================================",
+    "*合計 (TOTAL JPY)        ¥2,860",
+    "==================================",
+    "支払方法: Suica (ICカード)",
+    "ありがとうございました"
+) -Height 580
 
 # 3. Indonesian dinner receipt (IDR) - triggers meal cap & alcohol policy
 New-ReceiptPng -Path "$outDir\03-jakarta-dinner-id.png" -Lines @(
