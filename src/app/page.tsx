@@ -20,6 +20,7 @@ import {
   computeFlags,
   computeSummary,
   formatMoney,
+  formatRate,
 } from "@/lib/audit";
 import {
   TARGET_CURRENCIES,
@@ -610,7 +611,7 @@ export default function HomePage() {
                     {r.total !== null && r.currency ? formatMoney(r.total, r.currency) : "—"}
                   </td>
                   <td className="p-2 text-right font-mono">
-                    {r.fx ? `${r.fx.rate.toFixed(4)} (${r.fx.rateDate})` : "—"}
+                    {r.fx ? `${formatRate(r.fx.rate)} (${r.fx.rateDate})` : "—"}
                   </td>
                   <td className="p-2 text-right font-mono font-semibold">
                     {r.fx ? formatMoney(r.fx.convertedTotal, targetCurrency) : "—"}

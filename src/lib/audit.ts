@@ -4,6 +4,10 @@ function normalizeMerchant(name: string | null): string {
   return (name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+export function formatRate(rate: number): string {
+  return rate < 0.01 ? rate.toFixed(6) : rate.toFixed(4);
+}
+
 export function formatMoney(amount: number | null, currency: string): string {
   if (amount === null || !Number.isFinite(amount)) return "—";
   try {

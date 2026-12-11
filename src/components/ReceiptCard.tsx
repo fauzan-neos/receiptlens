@@ -11,7 +11,7 @@ import {
   Trash2,
   Wine,
 } from "lucide-react";
-import { formatMoney } from "@/lib/audit";
+import { formatMoney, formatRate } from "@/lib/audit";
 import { CATEGORIES, type Category, type Receipt, type ReceiptFlag } from "@/lib/types";
 
 interface ReceiptCardProps {
@@ -124,7 +124,7 @@ export function ReceiptCard({
             </div>
             {receipt.fx && (
               <div className="text-[11px] text-slate-500">
-                1 {receipt.currency} = {receipt.fx.rate.toFixed(4)} {receipt.fx.targetCurrency} ·{" "}
+                1 {receipt.currency} = {formatRate(receipt.fx.rate)} {receipt.fx.targetCurrency} ·{" "}
                 {receipt.fx.rateDate} ({receipt.fx.source})
               </div>
             )}
