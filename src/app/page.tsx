@@ -296,9 +296,51 @@ export default function HomePage() {
     }
   }
 
-  function handleCurrencyChange(newTarget: string) {
+  async function handleCurrencyChange(newTarget: string) {
+    const prevTarget = targetCurrency;
     setTargetCurrency(newTarget);
     reconvertReceipts(receipts, newTarget);
+
+    // Auto-scale spending policy caps when switching reporting currency (e.g. USD -> IDR/JPY)
+    if (
+      prevTarget !== newTarget &&
+      (policy.maxMealAmount !== null || policy.maxSingleExpense !== null)
+    ) {
+      try {
+        const res = await fetch("/api/fx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetCurrency: newTarget,
+            items: [
+              { id: "__policy__", date: null, currency: prevTarget, total: 1, tax: null },
+            ],
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            conversions: Record<string, FxConversion | null>;
+          };
+          const rate = data.conversions.__policy__?.rate;
+          if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+            const zeroDec = newTarget === "JPY" || newTarget === "IDR";
+            const scaleAmt = (val: number | null) =>
+              val === null
+                ? null
+                : zeroDec
+                  ? Math.round(val * rate)
+                  : Math.round(val * rate * 100) / 100;
+            setPolicy((p) => ({
+              ...p,
+              maxMealAmount: scaleAmt(p.maxMealAmount),
+              maxSingleExpense: scaleAmt(p.maxSingleExpense),
+            }));
+          }
+        }
+      } catch {
+        // Keep existing policy thresholds if FX scale fails
+      }
+    }
   }
 
   function handleUpdateReceipt(id: string, field: keyof Receipt, value: unknown) {
