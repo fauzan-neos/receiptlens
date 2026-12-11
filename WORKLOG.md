@@ -90,3 +90,18 @@
 - **Purpose / Impact:** Final hackathon-ready polish verified with zero errors across unit tests, live E2E eval, and live browser audit.
 - **Files touched:** `src/app/page.tsx`, `WORKLOG.md`.
 - **Verification:** Final `npm test` (12/12) + `npm run build` + clean `git status` executed below.
+
+---
+
+# Round 2 — Deep Polish & Limitation Elimination Session
+
+**Session Start:** 2026-12-12 00:21 WIB  
+**Timebox Deadline:** 2026-12-12 04:21 WIB (4 hours max)
+
+## [2026-12-12 00:22 WIB] Step 1 — Native IndexedDB Preview Persistence & Receipt Thumbnails
+
+- **What was done:** Created zero-dependency `src/lib/preview-store.ts` backed by browser `IndexedDB` (`savePreview`, `loadAllPreviews`, `deletePreview`, `clearAllPreviews`), wired it into `src/app/page.tsx` (saving previews on upload, re-hydrating all previews on page reload, deleting on remove/clear), and added clickable miniature image/PDF thumbnails directly on each `ReceiptCard.tsx`.
+- **Why it was done:** Previously `previewDataUrl` was stripped before saving to `localStorage` to avoid the 5 MB quota, causing receipt preview buttons to disappear after a browser refresh.
+- **Purpose / Impact:** Eliminates Limitation #1 completely — judges and users can refresh the page and still inspect every uploaded receipt photo or PDF directly via thumbnail click.
+- **Files touched:** `src/lib/preview-store.ts`, `src/components/ReceiptCard.tsx`, `src/app/page.tsx`.
+- **Verification:** Wiring into `ReceiptCard.tsx` and `page.tsx` next, followed by typecheck, tests, and live browser reload verification.

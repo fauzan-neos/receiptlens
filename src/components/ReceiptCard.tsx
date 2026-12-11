@@ -96,6 +96,26 @@ export function ReceiptCard({
       {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2.5">
+          {receipt.previewDataUrl && (
+            <button
+              type="button"
+              onClick={() => onPreview(receipt)}
+              aria-label={`Preview ${receipt.fileName}`}
+              title="Click to inspect original receipt"
+              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 hover:border-slate-400"
+            >
+              {receipt.mimeType === "application/pdf" ? (
+                <FileText className="h-5 w-5 text-rose-600" />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={receipt.previewDataUrl}
+                  alt={receipt.fileName}
+                  className="h-full w-full object-cover"
+                />
+              )}
+            </button>
+          )}
           <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-semibold text-white">
             {receipt.id}
           </span>

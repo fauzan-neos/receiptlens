@@ -28,6 +28,12 @@ import {
 } from "@/lib/audit";
 import { prepareReceiptUpload } from "@/lib/client-image";
 import {
+  clearAllPreviews,
+  deletePreview,
+  loadAllPreviews,
+  savePreview,
+} from "@/lib/preview-store";
+import {
   CATEGORIES,
   TARGET_CURRENCIES,
   type FxConversion,
@@ -85,48 +91,71 @@ export default function HomePage() {
   const nextCounterRef = useRef<number>(1);
   const hydratedRef = useRef<boolean>(false);
 
-  // Hydrate from localStorage
+  // Hydrate from localStorage + re-attach persisted IndexedDB previews
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          receipts?: Receipt[];
-          targetCurrency?: string;
-          policy?: PolicyConfig;
-          people?: string[];
-        };
-        if (Array.isArray(parsed.receipts)) {
-          setReceipts(parsed.receipts);
-          const maxNum = parsed.receipts.reduce((max, r) => {
-            const n = Number(r.id.replace(/\D/g, ""));
-            return Number.isFinite(n) && n > max ? n : max;
-          }, 0);
-          nextCounterRef.current = maxNum + 1;
+    let active = true;
+    async function hydrate() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            receipts?: Receipt[];
+            targetCurrency?: string;
+            policy?: PolicyConfig;
+            people?: string[];
+            excludeDuplicates?: boolean;
+          };
+          if (Array.isArray(parsed.receipts)) {
+            const previews = await loadAllPreviews();
+            if (!active) return;
+            const withPreviews = parsed.receipts.map((r) => ({
+              ...r,
+              previewDataUrl: previews.get(r.id) ?? r.previewDataUrl,
+            }));
+            setReceipts(withPreviews);
+            const maxNum = parsed.receipts.reduce((max, r) => {
+              const n = Number(r.id.replace(/\D/g, ""));
+              return Number.isFinite(n) && n > max ? n : max;
+            }, 0);
+            nextCounterRef.current = maxNum + 1;
+          }
+          if (parsed.targetCurrency) setTargetCurrency(parsed.targetCurrency);
+          if (parsed.policy) setPolicy(parsed.policy);
+          if (Array.isArray(parsed.people) && parsed.people.length > 0) setPeople(parsed.people);
+          if (typeof parsed.excludeDuplicates === "boolean") {
+            setExcludeDuplicates(parsed.excludeDuplicates);
+          }
         }
-        if (parsed.targetCurrency) setTargetCurrency(parsed.targetCurrency);
-        if (parsed.policy) setPolicy(parsed.policy);
-        if (Array.isArray(parsed.people) && parsed.people.length > 0) setPeople(parsed.people);
+      } catch {
+        // Ignore corrupt storage
       }
-    } catch {
-      // Ignore corrupt storage
+      if (active) hydratedRef.current = true;
     }
-    hydratedRef.current = true;
+    hydrate();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Persist to localStorage (strip previewDataUrl to avoid 5MB quota errors)
+  // Persist metadata to localStorage (binary previews live in IndexedDB)
   useEffect(() => {
     if (!hydratedRef.current) return;
     try {
       const slimReceipts = receipts.map(({ previewDataUrl: _omit, ...rest }) => rest);
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ receipts: slimReceipts, targetCurrency, policy, people })
+        JSON.stringify({
+          receipts: slimReceipts,
+          targetCurrency,
+          policy,
+          people,
+          excludeDuplicates,
+        })
       );
     } catch {
       // Ignore storage quota issues
     }
-  }, [receipts, targetCurrency, policy, people]);
+  }, [receipts, targetCurrency, policy, people, excludeDuplicates]);
 
   const flagsById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof computeFlags>>();
@@ -189,6 +218,9 @@ export default function HomePage() {
             }
 
             const id = `R-${String(nextCounterRef.current++).padStart(3, "0")}`;
+            if (previewDataUrl) {
+              void savePreview(id, previewDataUrl);
+            }
             const newReceipt: Receipt = {
               id,
               fileName: file.name,
@@ -384,10 +416,14 @@ export default function HomePage() {
 
   function handleDeleteReceipt(id: string) {
     setReceipts((prev) => prev.filter((r) => r.id !== id));
+    void deletePreview(id);
   }
 
   function handleRemoveDuplicates() {
     if (duplicateCopyIds.size === 0) return;
+    for (const dupId of duplicateCopyIds) {
+      void deletePreview(dupId);
+    }
     setReceipts((prev) => prev.filter((r) => !duplicateCopyIds.has(r.id)));
   }
 
@@ -508,6 +544,7 @@ export default function HomePage() {
               onClick={() => {
                 setReceipts([]);
                 nextCounterRef.current = 1;
+                void clearAllPreviews();
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50"
               title="Clear all receipts"
