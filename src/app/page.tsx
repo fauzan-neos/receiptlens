@@ -1,0 +1,692 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Printer,
+  ReceiptText,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { InsightsPanels } from "@/components/InsightsPanels";
+import { ReceiptCard } from "@/components/ReceiptCard";
+import {
+  buildCsv,
+  computeFlags,
+  computeSummary,
+  formatMoney,
+} from "@/lib/audit";
+import {
+  TARGET_CURRENCIES,
+  type FxConversion,
+  type PolicyConfig,
+  type Receipt,
+} from "@/lib/types";
+
+const STORAGE_KEY = "receiptlens_state_v1";
+
+const SAMPLE_FILES = [
+  { url: "/samples/01-tokyo-ramen-jp.png", name: "01-tokyo-ramen-jp.png", type: "image/png" },
+  { url: "/samples/02-paris-hotel-fr.pdf", name: "02-paris-hotel-fr.pdf", type: "application/pdf" },
+  { url: "/samples/03-jakarta-dinner-id.png", name: "03-jakarta-dinner-id.png", type: "image/png" },
+  { url: "/samples/04-coffee-mismatch-us.png", name: "04-coffee-mismatch-us.png", type: "image/png" },
+  { url: "/samples/05-blurry-cropped.png", name: "05-blurry-cropped.png", type: "image/png" },
+];
+
+const DEFAULT_POLICY: PolicyConfig = {
+  enabled: true,
+  maxMealAmount: 50,
+  maxSingleExpense: 500,
+  blockAlcohol: true,
+};
+
+function readAsDataUrl(file: File): Promise<string | undefined> {
+  if (file.size > 3 * 1024 * 1024) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : undefined);
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function HomePage() {
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [targetCurrency, setTargetCurrency] = useState<string>("USD");
+  const [policy, setPolicy] = useState<PolicyConfig>(DEFAULT_POLICY);
+  const [people, setPeople] = useState<string[]>(["Alice", "Bob"]);
+  const [processing, setProcessing] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [fxLoadingIds, setFxLoadingIds] = useState<Set<string>>(new Set());
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fxTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const nextCounterRef = useRef<number>(1);
+  const hydratedRef = useRef<boolean>(false);
+
+  // Hydrate from localStorage
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          receipts?: Receipt[];
+          targetCurrency?: string;
+          policy?: PolicyConfig;
+          people?: string[];
+        };
+        if (Array.isArray(parsed.receipts)) {
+          setReceipts(parsed.receipts);
+          const maxNum = parsed.receipts.reduce((max, r) => {
+            const n = Number(r.id.replace(/\D/g, ""));
+            return Number.isFinite(n) && n > max ? n : max;
+          }, 0);
+          nextCounterRef.current = maxNum + 1;
+        }
+        if (parsed.targetCurrency) setTargetCurrency(parsed.targetCurrency);
+        if (parsed.policy) setPolicy(parsed.policy);
+        if (Array.isArray(parsed.people) && parsed.people.length > 0) setPeople(parsed.people);
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+    hydratedRef.current = true;
+  }, []);
+
+  // Persist to localStorage (strip previewDataUrl to avoid 5MB quota errors)
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    try {
+      const slimReceipts = receipts.map(({ previewDataUrl: _omit, ...rest }) => rest);
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ receipts: slimReceipts, targetCurrency, policy, people })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [receipts, targetCurrency, policy, people]);
+
+  const flagsById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeFlags>>();
+    for (const r of receipts) {
+      map.set(r.id, computeFlags(r, receipts, policy));
+    }
+    return map;
+  }, [receipts, policy]);
+
+  const summary = useMemo(() => computeSummary(receipts, policy), [receipts, policy]);
+
+  const processFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      setUploadErrors([]);
+      setProcessing({ done: 0, total: files.length, current: files[0].name });
+
+      const errors: string[] = [];
+      let completed = 0;
+
+      // Process with concurrency limit of 2 to respect free-tier Gemini RPM
+      const queue = [...files];
+      const worker = async () => {
+        while (queue.length > 0) {
+          const file = queue.shift();
+          if (!file) break;
+          setProcessing({ done: completed, total: files.length, current: file.name });
+
+          try {
+            const previewDataUrl = await readAsDataUrl(file);
+            const fd = new FormData();
+            fd.append("file", file);
+            fd.append("targetCurrency", targetCurrency);
+
+            const res = await fetch("/api/extract", { method: "POST", body: fd });
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data.error || `HTTP ${res.status}`);
+            }
+
+            const id = `R-${String(nextCounterRef.current++).padStart(3, "0")}`;
+            const newReceipt: Receipt = {
+              id,
+              fileName: data.fileName,
+              mimeType: data.mimeType,
+              fileHash: data.fileHash,
+              previewDataUrl,
+              merchant: data.merchant,
+              date: data.date,
+              total: data.total,
+              subtotal: data.subtotal,
+              tax: data.tax,
+              currency: data.currency,
+              category: data.category,
+              language: data.language,
+              containsAlcohol: Boolean(data.containsAlcohol),
+              lineItems: data.lineItems ?? [],
+              confidence: data.confidence,
+              isUnreadable: Boolean(data.isUnreadable),
+              unreadableReason: data.unreadableReason ?? null,
+              fx: data.fx ?? null,
+              paidBy: people[0] || "Alice",
+              userEditedFields: [],
+            };
+
+            setReceipts((prev) => [...prev, newReceipt]);
+          } catch (err) {
+            errors.push(`${file.name}: ${err instanceof Error ? err.message : "Extraction failed"}`);
+          } finally {
+            completed++;
+            setProcessing({ done: completed, total: files.length, current: file.name });
+          }
+        }
+      };
+
+      await Promise.all([worker(), worker()]);
+      setProcessing(null);
+      if (errors.length > 0) setUploadErrors(errors);
+    },
+    [targetCurrency, people]
+  );
+
+  async function handleLoadSamples() {
+    if (processing) return;
+    setUploadErrors([]);
+    try {
+      const files = await Promise.all(
+        SAMPLE_FILES.map(async (s) => {
+          const res = await fetch(s.url);
+          if (!res.ok) throw new Error(`Missing sample ${s.name}`);
+          const blob = await res.blob();
+          return new File([blob], s.name, { type: s.type });
+        })
+      );
+      await processFiles(files);
+    } catch (err) {
+      setUploadErrors([err instanceof Error ? err.message : "Failed to load sample receipts"]);
+    }
+  }
+
+  async function reconvertReceipts(items: Receipt[], newTarget: string) {
+    if (items.length === 0) return;
+    const ids = items.map((r) => r.id);
+    setFxLoadingIds((prev) => new Set([...prev, ...ids]));
+    try {
+      const res = await fetch("/api/fx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetCurrency: newTarget,
+          items: items.map((r) => ({
+            id: r.id,
+            date: r.date,
+            currency: r.currency,
+            total: r.total,
+            tax: r.tax,
+          })),
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { conversions: Record<string, FxConversion | null> };
+      setReceipts((prev) =>
+        prev.map((r) =>
+          r.id in data.conversions ? { ...r, fx: data.conversions[r.id] } : r
+        )
+      );
+    } finally {
+      setFxLoadingIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+    }
+  }
+
+  function handleCurrencyChange(newTarget: string) {
+    setTargetCurrency(newTarget);
+    reconvertReceipts(receipts, newTarget);
+  }
+
+  function handleUpdateReceipt(id: string, field: keyof Receipt, value: unknown) {
+    let updatedReceipt: Receipt | null = null;
+    setReceipts((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        const editedFields = r.userEditedFields.includes(field)
+          ? r.userEditedFields
+          : [...r.userEditedFields, field];
+        const next: Receipt = {
+          ...r,
+          [field]: value,
+          userEditedFields: editedFields,
+          // If user manually fills unreadable fields, clear isUnreadable once core fields exist
+          isUnreadable:
+            r.isUnreadable &&
+            Boolean(field === "merchant" ? value : r.merchant) &&
+            Boolean(field === "date" ? value : r.date) &&
+            (field === "total" ? value !== null : r.total !== null) &&
+            Boolean(field === "currency" ? value : r.currency)
+              ? false
+              : r.isUnreadable,
+        };
+        updatedReceipt = next;
+        return next;
+      })
+    );
+
+    if (field === "date" || field === "currency" || field === "total" || field === "tax") {
+      const existingTimer = fxTimersRef.current.get(id);
+      if (existingTimer) clearTimeout(existingTimer);
+      const timer = setTimeout(() => {
+        if (updatedReceipt) {
+          reconvertReceipts([updatedReceipt], targetCurrency);
+        }
+      }, 350);
+      fxTimersRef.current.set(id, timer);
+    }
+  }
+
+  function handleDeleteReceipt(id: string) {
+    setReceipts((prev) => prev.filter((r) => r.id !== id));
+  }
+
+  function handleExportCsv() {
+    const csv = buildCsv(receipts, targetCurrency, policy);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `receiptlens-expense-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleJumpToReceipt(id: string) {
+    setHighlightedId(id);
+    const el = document.getElementById(`receipt-${id}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => setHighlightedId((curr) => (curr === id ? null : curr)), 2500);
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+      {/* Top Navbar */}
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 print:hidden">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+            <ReceiptText className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">ReceiptLens</h1>
+            <p className="text-xs text-slate-500">
+              AI receipt extraction · Historical FX rates · Audited expense report
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600">
+            <span>Report Currency</span>
+            <select
+              value={targetCurrency}
+              onChange={(e) => handleCurrencyChange(e.target.value)}
+              className="font-mono text-sm font-bold text-slate-900 focus:outline-none"
+            >
+              {TARGET_CURRENCIES.map((cur) => (
+                <option key={cur} value={cur}>
+                  {cur}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            disabled={Boolean(processing)}
+            onClick={handleLoadSamples}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            Load 5 Samples
+          </button>
+
+          <button
+            type="button"
+            disabled={receipts.length === 0}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={receipts.length === 0}
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Export PDF
+          </button>
+
+          {receipts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setReceipts([]);
+                nextCounterRef.current = 1;
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50"
+              title="Clear all receipts"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Interactive App (hidden when printing) */}
+      <main className="space-y-6 print:hidden">
+        {/* Upload Dropzone */}
+        <section
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const dropped = Array.from(e.dataTransfer.files);
+            processFiles(dropped);
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          className={`cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition ${
+            isDragging
+              ? "border-slate-900 bg-slate-100"
+              : "border-slate-300 bg-white hover:border-slate-400"
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              const selected = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              processFiles(selected);
+            }}
+          />
+          {processing ? (
+            <div className="flex flex-col items-center gap-2 py-2">
+              <Loader2 className="h-7 w-7 animate-spin text-slate-900" />
+              <div className="text-sm font-semibold text-slate-900">
+                Extracting receipt {Math.min(processing.done + 1, processing.total)} of{" "}
+                {processing.total}...
+              </div>
+              <div className="text-xs text-slate-500">{processing.current}</div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5">
+              <Upload className="h-7 w-7 text-slate-400" />
+              <div className="text-sm font-semibold text-slate-800">
+                Drop receipts here or click to upload batch
+              </div>
+              <div className="text-xs text-slate-500">
+                Supports JPG, PNG, WebP, and PDF in any language · Historical rates via Frankfurter API
+              </div>
+            </div>
+          )}
+        </section>
+
+        {uploadErrors.length > 0 && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold">
+              <AlertCircle className="h-4 w-4" />
+              Some receipts could not be processed:
+            </div>
+            <ul className="list-disc pl-5">
+              {uploadErrors.map((err, i) => (
+                <li key={i}>{err}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* KPI Strip */}
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-xs font-medium text-slate-500">
+              Total Spend ({targetCurrency})
+            </div>
+            <div className="mt-1 text-2xl font-bold text-slate-900">
+              {formatMoney(summary.totalConverted, targetCurrency)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              Tax included/shown: {formatMoney(summary.totalTaxConverted, targetCurrency)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-xs font-medium text-slate-500">Receipts Processed</div>
+            <div className="mt-1 text-2xl font-bold text-slate-900">{summary.receiptCount}</div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {summary.convertedCount} converted to {targetCurrency}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-xs font-medium text-slate-500">Flagged for Review</div>
+            <div
+              className={`mt-1 text-2xl font-bold ${
+                summary.flaggedCount > 0 ? "text-amber-600" : "text-emerald-600"
+              }`}
+            >
+              {summary.flaggedCount}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {summary.duplicateCount} duplicate warning{summary.duplicateCount === 1 ? "" : "s"}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-xs font-medium text-slate-500">Top Category</div>
+            <div className="mt-1 truncate text-2xl font-bold text-slate-900">
+              {summary.byCategory[0]?.category ?? "—"}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {summary.byCategory[0]
+                ? formatMoney(summary.byCategory[0].amount, targetCurrency)
+                : "Upload receipts to see"}
+            </div>
+          </div>
+        </section>
+
+        {/* Q&A, Charts/Policy, Split Costs */}
+        <InsightsPanels
+          receipts={receipts}
+          targetCurrency={targetCurrency}
+          summary={summary}
+          policy={policy}
+          people={people}
+          onPolicyChange={setPolicy}
+          onPeopleChange={setPeople}
+          onJumpToReceipt={handleJumpToReceipt}
+        />
+
+        {/* Receipt Review List */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">
+              Receipts & Human Review ({receipts.length})
+            </h2>
+            {receipts.length > 0 && (
+              <span className="text-xs text-slate-500">
+                Edit any field inline — FX rates, flags, and totals update live
+              </span>
+            )}
+          </div>
+
+          {receipts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <p className="text-sm font-medium text-slate-700">No receipts uploaded yet.</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Upload your own receipts above or click <strong>Load 5 Samples</strong> to test
+                Japanese, French PDF, Indonesian, math-mismatch, and blurry receipts.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {receipts.map((receipt) => (
+                <ReceiptCard
+                  key={receipt.id}
+                  receipt={receipt}
+                  flags={flagsById.get(receipt.id) ?? []}
+                  people={people}
+                  highlighted={highlightedId === receipt.id}
+                  fxLoading={fxLoadingIds.has(receipt.id)}
+                  onUpdate={handleUpdateReceipt}
+                  onDelete={handleDeleteReceipt}
+                  onPreview={setPreviewReceipt}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Printable Executive PDF Report */}
+      <section className="hidden print:block">
+        <div className="mb-4 flex items-end justify-between border-b-2 border-slate-900 pb-3">
+          <div>
+            <h1 className="text-2xl font-bold">ReceiptLens Expense Report</h1>
+            <p className="text-xs text-slate-600">
+              Generated {new Date().toISOString().slice(0, 10)} · Reporting Currency:{" "}
+              {targetCurrency}
+            </p>
+          </div>
+          <div className="text-right">
+            <div className="text-xs uppercase text-slate-500">Total Reimbursable</div>
+            <div className="text-2xl font-bold">
+              {formatMoney(summary.totalConverted, targetCurrency)}
+            </div>
+          </div>
+        </div>
+
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-400 bg-slate-100">
+              <th className="p-2">ID</th>
+              <th className="p-2">Date</th>
+              <th className="p-2">Merchant</th>
+              <th className="p-2">Category</th>
+              <th className="p-2 text-right">Original</th>
+              <th className="p-2 text-right">FX Rate (Date)</th>
+              <th className="p-2 text-right">Converted ({targetCurrency})</th>
+              <th className="p-2">Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {receipts.map((r) => {
+              const rFlags = flagsById.get(r.id) ?? [];
+              return (
+                <tr key={r.id} className="border-b border-slate-200">
+                  <td className="p-2 font-mono">{r.id}</td>
+                  <td className="p-2">{r.date ?? "—"}</td>
+                  <td className="p-2 font-medium">{r.merchant ?? r.fileName}</td>
+                  <td className="p-2">{r.category}</td>
+                  <td className="p-2 text-right font-mono">
+                    {r.total !== null && r.currency ? formatMoney(r.total, r.currency) : "—"}
+                  </td>
+                  <td className="p-2 text-right font-mono">
+                    {r.fx ? `${r.fx.rate.toFixed(4)} (${r.fx.rateDate})` : "—"}
+                  </td>
+                  <td className="p-2 text-right font-mono font-semibold">
+                    {r.fx ? formatMoney(r.fx.convertedTotal, targetCurrency) : "—"}
+                  </td>
+                  <td className="p-2 text-[10px]">
+                    {rFlags.length > 0 ? rFlags.map((f) => f.code).join(", ") : "OK"}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr className="border-t-2 border-slate-900 font-bold">
+              <td className="p-2" colSpan={6}>
+                TOTAL ({receipts.length} receipts)
+              </td>
+              <td className="p-2 text-right font-mono">
+                {formatMoney(summary.totalConverted, targetCurrency)}
+              </td>
+              <td className="p-2">{summary.flaggedCount} flagged</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      {/* Receipt Preview Modal */}
+      {previewReceipt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 print:hidden"
+          onClick={() => setPreviewReceipt(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-xl bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="text-sm font-semibold text-slate-900">
+                {previewReceipt.id} · {previewReceipt.fileName}
+              </div>
+              <div className="flex items-center gap-2">
+                {previewReceipt.previewDataUrl && (
+                  <a
+                    href={previewReceipt.previewDataUrl}
+                    download={previewReceipt.fileName}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Save
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewReceipt(null)}
+                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="max-h-[80vh] overflow-auto bg-slate-100 p-4 text-center">
+              {previewReceipt.mimeType === "application/pdf" ? (
+                <iframe
+                  src={previewReceipt.previewDataUrl}
+                  title={previewReceipt.fileName}
+                  className="h-[72vh] w-full rounded bg-white"
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewReceipt.previewDataUrl}
+                  alt={previewReceipt.fileName}
+                  className="mx-auto max-h-[75vh] rounded shadow"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

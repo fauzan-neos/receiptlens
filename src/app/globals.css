@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  body {
+    background: white !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+  }
+}
