@@ -67,6 +67,7 @@ export interface ReceiptExtraction {
   total: number | null;
   subtotal: number | null;
   tax: number | null;
+  tip?: number | null;
   currency: string | null;
   category: Category;
   language: string | null;

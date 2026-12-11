@@ -1,0 +1,77 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 782 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(CLOUDCRAFT GMBH — SOFTWARE INVOICE \(PAGE 1 OF 2\)) Tj T*
+(Torstrasse 101, 10119 Berlin, Germany) Tj T*
+(VAT ID: DE301994812  |  Invoice #CC-2025-0324) Tj T*
+(------------------------------------------------------------) Tj T*
+(Invoice Date: 2025-03-24) Tj T*
+(Bill To: ReceiptLens Engineering Team) Tj T*
+(------------------------------------------------------------) Tj T*
+(LINE ITEMS \(PART 1\):) Tj T*
+(1. Managed Postgres Cluster \(March 2025\)          EUR 240.00) Tj T*
+(2. Object Storage 500GB                           EUR  60.00) Tj T*
+(3. CDN Egress & Edge Bandwidth                    EUR  85.00) Tj T*
+(------------------------------------------------------------) Tj T*
+(\(Continued on Page 2 — see final totals on Page 2\)) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 845 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(CLOUDCRAFT GMBH — SOFTWARE INVOICE \(PAGE 2 OF 2\)) Tj T*
+(Invoice #CC-2025-0324  |  Date: 2025-03-24) Tj T*
+(------------------------------------------------------------) Tj T*
+(LINE ITEMS \(PART 2\):) Tj T*
+(4. Observability & Log Retention                  EUR  95.00) Tj T*
+(5. CI/CD Build Minutes Pack                       EUR  40.00) Tj T*
+(------------------------------------------------------------) Tj T*
+(Subtotal Net \(EUR\)                                EUR 520.00) Tj T*
+(VAT / MwSt \(19%\)                                  EUR  98.80) Tj T*
+(============================================================) Tj T*
+(GRAND TOTAL DUE \(EUR\):                            EUR 618.80) Tj T*
+(============================================================) Tj T*
+(Status: PAID via SEPA Direct Debit) Tj T*
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000001079 00000 n 
+0000001205 00000 n 
+0000002100 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+2168
+%%EOF

@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
-import { computeFlags } from "./audit";
+import { computeFlags } from "./audit.ts";
 import {
   CATEGORIES,
   type Category,
@@ -7,9 +7,12 @@ import {
   type QAResponse,
   type Receipt,
   type ReceiptExtraction,
-} from "./types";
+} from "./types.ts";
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const FALLBACK_MODELS = [PRIMARY_MODEL, "gemini-3.5-flash", "gemini-3.1-flash-lite"].filter(
+  (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx
+);
 
 function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -19,17 +22,25 @@ function getClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey });
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+async function withModelFallback<T>(fn: (model: string) => Promise<T>): Promise<T> {
   let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const retryable = /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|rate/i.test(msg);
-      if (!retryable || attempt === maxAttempts) throw err;
-      await new Promise((resolve) => setTimeout(resolve, 1200 * attempt));
+  for (const model of FALLBACK_MODELS) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        return await fn(model);
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const retryable = /429|503|404|RESOURCE_EXHAUSTED|UNAVAILABLE|NOT_FOUND|high demand|rate/i.test(
+          msg
+        );
+        if (!retryable) throw err;
+        // On 404 (deprecated/unavailable model), jump straight to next fallback model
+        if (/404|NOT_FOUND/i.test(msg)) break;
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+        }
+      }
     }
   }
   throw lastError;
@@ -47,6 +58,11 @@ const extractionSchema: Schema = {
     total: { type: Type.NUMBER, nullable: true },
     subtotal: { type: Type.NUMBER, nullable: true },
     tax: { type: Type.NUMBER, nullable: true },
+    tip: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: "Printed tip, gratuity, or service charge if listed separately, else null",
+    },
     currency: {
       type: Type.STRING,
       nullable: true,
@@ -90,6 +106,7 @@ const extractionSchema: Schema = {
     "total",
     "subtotal",
     "tax",
+    "tip",
     "currency",
     "category",
     "language",
@@ -117,18 +134,18 @@ export async function extractReceiptWithGemini(
     "Extract expense receipt data strictly from the attached image or PDF.",
     "STRICT GUARDRAILS:",
     "1. NEVER invent, guess, or hallucinate any number, date, or merchant name.",
-    "2. If the image is blurry, heavily cropped, cut off, or illegible, set unreadable fields to null, set their confidence to 0, and set isUnreadable=true with a short unreadableReason.",
-    "3. Do NOT convert currencies. Return the exact printed currency as a 3-letter ISO 4217 code (e.g. USD, EUR, JPY, IDR, GBP, SGD) and exact printed numbers.",
-    "4. Return date strictly as YYYY-MM-DD (convert localized dates like DD/MM/YYYY or Reiwa/Japanese dates carefully; if ambiguous or unreadable, return null).",
-    "5. Extract visible line items as printed (do NOT fabricate line items to make totals match; preserve printed amounts faithfully so downstream code can detect math mismatches).",
+    "2. If the image is blurry, heavily cropped, cut off, illegible, OR NOT a receipt/invoice (e.g., notes, random photo, diagram), set unreadable/missing fields to null, set their confidence to 0, and set isUnreadable=true with a clear unreadableReason (e.g., 'Not a receipt or invoice').",
+    "3. Do NOT convert currencies. Return the exact printed currency as a 3-letter ISO 4217 code (e.g. USD, EUR, JPY, IDR, GBP, SGD, VND) and exact printed numbers. Watch for European comma decimals (14,50 = 14.50) vs Indonesian/Vietnamese dot thousands (1.250.000 = 1250000).",
+    "4. Return date strictly as YYYY-MM-DD (convert localized dates like DD/MM/YYYY, DD.MM.YYYY, or Japanese dates carefully; if ambiguous or unreadable, return null). For non-Latin merchant names, include a readable Latin transliteration in parentheses if not printed.",
+    "5. Extract visible line items as printed (include discounts/coupons as negative line items, put separate tip/gratuity/service charge in the tip field rather than lineItems, and do NOT fabricate line items to make totals match).",
     "6. Set containsAlcohol=true ONLY if alcoholic beverages (beer, wine, sake, spirits, cocktails) clearly appear.",
     "7. Score confidence honestly from 0.0 (unreadable/missing) to 1.0 (crystal clear). For missing/null fields, confidence MUST be 0.",
     `Source filename: ${fileName}`,
   ].join("\n");
 
-  const response = await withRetry(() =>
+  const response = await withModelFallback((model) =>
     ai.models.generateContent({
-      model: MODEL,
+      model,
       contents: [
         {
           role: "user",
@@ -169,6 +186,7 @@ export async function extractReceiptWithGemini(
   const total = typeof parsed.total === "number" && Number.isFinite(parsed.total) ? parsed.total : null;
   const subtotal = typeof parsed.subtotal === "number" && Number.isFinite(parsed.subtotal) ? parsed.subtotal : null;
   const tax = typeof parsed.tax === "number" && Number.isFinite(parsed.tax) ? parsed.tax : null;
+  const tip = typeof parsed.tip === "number" && Number.isFinite(parsed.tip) ? parsed.tip : null;
 
   return {
     merchant: parsed.merchant?.trim() || null,
@@ -176,6 +194,7 @@ export async function extractReceiptWithGemini(
     total,
     subtotal,
     tax,
+    tip,
     currency,
     category,
     language: parsed.language?.trim() || null,
@@ -316,9 +335,9 @@ export async function answerSpendingQuestion(
     `User question: ${question}`,
   ].join("\n");
 
-  const response = await withRetry(() =>
+  const response = await withModelFallback((model) =>
     ai.models.generateContent({
-      model: MODEL,
+      model,
       contents: prompt,
       config: {
         temperature: 0,

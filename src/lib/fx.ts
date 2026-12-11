@@ -1,4 +1,4 @@
-import type { FxConversion } from "./types";
+import type { FxConversion } from "./types.ts";
 
 interface RateLookup {
   rate: number;

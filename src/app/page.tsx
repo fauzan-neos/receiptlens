@@ -168,6 +168,7 @@ export default function HomePage() {
               total: data.total,
               subtotal: data.subtotal,
               tax: data.tax,
+              tip: data.tip ?? null,
               currency: data.currency,
               category: data.category,
               language: data.language,

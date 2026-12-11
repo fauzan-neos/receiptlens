@@ -1,0 +1,43 @@
+# ReceiptLens — Autonomous Polish, Stress-Test & Debug Worklog
+
+**Goal Reference:** `GOAL.md`  
+**Session Start:** 2026-12-11 23:48 WIB  
+**Timebox Deadline:** 2026-12-12 05:48 WIB (6 hours max)
+
+---
+
+## [2026-12-11 23:49 WIB] Phase 1 — Initialize Worklog & Create 12 Diverse Edge-Case Synthetic Receipts
+
+- **What was done:** Created `WORKLOG.md`, `scripts/generate-eval-samples.ps1` (11 synthetic PNG edge cases using Windows `System.Drawing`), and `scripts/generate-eval-pdfs.mjs` (a valid 2-page PDF invoice).
+- **Why it was done:** The 5 bundled samples in `public/samples/` cover core judge tests, but real-world receipts include CJK Kanji scripts, dot thousands separators (IDR/VND), European comma decimals (`14,50 €`), non-ECB currencies (`VND`), weekend dates, discounts + restaurant tips, zero-tax receipts, multi-page PDFs, tilted/low-contrast photos, online ride screenshots, content-only duplicates (different SHA-256 hash), and adversarial non-receipt images.
+- **Purpose / Impact:** Stress-testing against all 12 real-world edge cases exposes hidden extraction, audit-math, FX fallback, and PDF encoding bugs before judges touch the live app.
+- **Files touched:** `WORKLOG.md`, `scripts/generate-eval-samples.ps1`, `scripts/generate-eval-pdfs.mjs`.
+- **Verification:** Pending script execution in next step.
+
+## [2026-12-11 23:50 WIB] Phase 1 Completed — 12 Synthetic Edge-Case Receipts Verified
+
+- **What was done:** Executed `scripts/generate-eval-samples.ps1` and `scripts/generate-eval-pdfs.mjs` to produce 12 edge-case receipts in `scripts/eval-samples/`, visually verified Japanese Kanji (`01-kanji-ramen-jp.png`) and German umlauts (`03-german-comma-de.png`), updated relative `.ts` imports in `src/lib/gemini.ts` and `src/lib/fx.ts` for native Node execution, and wrote the end-to-end eval harness `scripts/eval-receipts.mjs`.
+- **Why it was done:** Visual inspection ensures Windows PowerShell rendered UTF-8 CJK/umlaut glyphs properly (no mojibake), and native Node execution lets the evaluation harness run against the exact production `gemini.ts`, `fx.ts`, `audit.ts`, and `pdf.ts` modules without duplicating logic.
+- **Purpose / Impact:** Gives us an objective, repeatable benchmark across 12 hard receipts + 6 grounded Q&A queries so every bug fix is data-driven.
+- **Files touched:** `scripts/eval-samples/*`, `scripts/eval-receipts.mjs`, `src/lib/gemini.ts`, `src/lib/fx.ts`.
+- **Verification:** All 12 files generated cleanly (sizes 2.3 KB–26.4 KB); Kanji and umlaut PNGs visually confirmed legible.
+
+## [2026-12-11 23:52 WIB] Phase 2 — Real Production Bug Caught (HTTP 503 Spike) & Automatic Model Fallback Added
+
+- **What was done:** Ran `scripts/eval-receipts.mjs` for the first time. Receipts E-001 (Kanji JPY), E-002 (IDR dot thousands), and E-003 (German comma EUR) extracted cleanly, then E-004 hit a live `503 UNAVAILABLE` high-demand spike on `gemini-3.5-flash-lite`. Replaced single-model retry in `src/lib/gemini.ts` with `withModelFallback` cycling across `["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"]` (verified available on the user's API key).
+- **Why it was done:** Single-model retry fails during temporary Gemini demand spikes, which could break a live judge evaluation on Vercel.
+- **Purpose / Impact:** Eliminates single-model outage fragility and directly strengthens the "It works (30%)" and "Use of AI — plan for when the AI gets it wrong (25%)" rubric criteria.
+- **Files touched:** `src/lib/gemini.ts`.
+- **Verification:** Re-running full 12-receipt + 6-Q&A eval next.
+
+## [2026-12-11 23:58 WIB] Phase 2 Completed — 12/12 Receipts, 10/10 Q&A, & PDF Transliteration Verified
+
+- **What was done:**
+  1. Initial eval run (`11/12`) exposed a real-world bug on `E-006` (`06-discount-and-tip-us.png`): restaurant receipts with a separate tip/gratuity triggered a false `total_mismatch` flag because `audit.ts` only checked `itemsSum` and `itemsSum + tax`.
+  2. Added `tip?: number | null` to `src/lib/types.ts`, updated `src/lib/gemini.ts` schema and extraction prompt (handling discounts as negative line items, tip/gratuity in `tip`, European comma vs Indonesian dot numbers, non-Latin transliteration, and explicit non-receipt rejection), updated `src/lib/audit.ts` to validate `itemsSum`, `itemsSum + tax`, `itemsSum + tip`, and `itemsSum + tax + tip`, and updated `src/app/page.tsx` to preserve `tip`.
+  3. Upgraded `pdfStr()` in `src/lib/pdf.ts` with Unicode NFKD transliteration + `ß -> ss` + currency symbol mapping so European umlauts (`Bäckerei Müller Berlin` -> `Backerei Muller Berlin`) render cleanly without blank gaps in Type1 Helvetica PDFs.
+  4. Expanded `scripts/eval-receipts.mjs` to 10 grounded Q&A checks + PDF transliteration assertion and re-ran end-to-end.
+- **Why it was done:** False-positive math mismatch warnings on valid restaurant receipts hurt user trust, and missing diacritics make exported international PDFs look broken.
+- **Purpose / Impact:** Brought live end-to-end edge-case accuracy to 100% (`12/12` receipts, `10/10` grounded Q&A, valid transliterated PDF).
+- **Files touched:** `src/lib/types.ts`, `src/lib/gemini.ts`, `src/lib/audit.ts`, `src/lib/pdf.ts`, `src/app/page.tsx`, `scripts/eval-receipts.mjs`, `EVAL_REPORT.md`.
+- **Verification:** `node --experimental-strip-types scripts/eval-receipts.mjs` -> `Receipts 12/12, Q&A 10/10, PDF=true`.

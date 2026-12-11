@@ -82,7 +82,7 @@ export function computeFlags(
     }
   }
 
-  // Line-item sum check (supports both tax-inclusive and tax-exclusive receipts)
+  // Line-item sum check (supports tax-inclusive, tax-exclusive, and separate tip/gratuity)
   if (receipt.total !== null && receipt.lineItems.length > 0) {
     const validAmounts = receipt.lineItems
       .map((item) => item.amount)
@@ -90,17 +90,29 @@ export function computeFlags(
 
     if (validAmounts.length === receipt.lineItems.length) {
       const itemsSum = validAmounts.reduce((sum, a) => sum + a, 0);
+      const taxVal = receipt.tax ?? 0;
+      const tipVal = receipt.tip ?? 0;
       const tolerance = Math.max(0.02, Math.abs(receipt.total) * 0.01);
-      const matchesDirect = Math.abs(itemsSum - receipt.total) <= tolerance;
-      const withTax = itemsSum + (receipt.tax ?? 0);
-      const matchesWithTax = Math.abs(withTax - receipt.total) <= tolerance;
+      const candidates = [
+        itemsSum,
+        itemsSum + taxVal,
+        itemsSum + tipVal,
+        itemsSum + taxVal + tipVal,
+      ];
+      const matchesAny = candidates.some((c) => Math.abs(c - receipt.total!) <= tolerance);
 
-      if (!matchesDirect && !matchesWithTax) {
+      if (!matchesAny) {
         const cur = receipt.currency ?? "";
+        const extras: string[] = [];
+        if (taxVal) extras.push(`tax ${taxVal.toFixed(2)}`);
+        if (tipVal) extras.push(`tip ${tipVal.toFixed(2)}`);
+        const fullSum = itemsSum + taxVal + tipVal;
+        const extraLabel =
+          extras.length > 0 ? ` (+ ${extras.join(" + ")} = ${fullSum.toFixed(2)})` : "";
         flags.push({
           code: "total_mismatch",
           severity: "warning",
-          message: `Line items sum to ${itemsSum.toFixed(2)}${receipt.tax ? ` (+ tax ${receipt.tax.toFixed(2)} = ${withTax.toFixed(2)})` : ""}, but receipt total is ${receipt.total.toFixed(2)} ${cur}`.trim(),
+          message: `Line items sum to ${itemsSum.toFixed(2)}${extraLabel}, but receipt total is ${receipt.total.toFixed(2)} ${cur}`.trim(),
         });
       }
     }

@@ -3,9 +3,17 @@ import type { PolicyConfig, Receipt } from "./types.ts";
 
 // Zero-dependency PDF 1.4 generator (Letter Landscape 792x612 pt) for clean multi-page expense reports
 function pdfStr(text: string): string {
-  // PDF WinAnsi safe ASCII sanitization + escaping
+  // Transliterate Latin diacritics (umlauts/accents) and symbols cleanly for built-in Type1 Helvetica
   const clean = text
+    .replace(/ß/g, "ss")
+    .replace(/€/g, "EUR")
+    .replace(/£/g, "GBP")
+    .replace(/¥/g, "JPY")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
     .replace(/\)/g, "\\)");
