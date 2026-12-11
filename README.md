@@ -9,7 +9,7 @@ Turn a pile of multilingual receipts (photos, screenshots, PDFs) into an audited
 Freelancers, small teams, startups, and student event treasurers deal with messy receipts across languages, currencies, date formats, and tax systems. Manual spreadsheet entry is slow and error-prone, and asking an LLM to do currency math produces silent hallucinations.
 
 **ReceiptLens** splits the job cleanly between AI and deterministic code:
-- **Gemini (`gemini-2.5-flash`)** reads photos/PDFs into strict JSON with per-field confidence scores and answers grounded Q&A linking every figure back to exact receipt IDs.
+- **Gemini (`gemini-3.5-flash-lite`)** reads photos/PDFs into strict JSON with per-field confidence scores and answers grounded Q&A linking every figure back to exact receipt IDs.
 - **Deterministic server & client code** performs all historical FX conversions (via real exchange-rate APIs), SHA-256 + content duplicate detection, line-item math audits, spending policy checks, cost splits, and CSV/PDF totals.
 
 ## Features
@@ -73,6 +73,6 @@ npm test
 ## AI & Tools Used
 
 - **Next.js 15 (App Router) + Tailwind CSS v4** — Full-stack web app & serverless API routes
-- **Google Gemini API (`@google/genai`, `gemini-2.5-flash`)** — Multimodal receipt extraction (images & PDFs) with `responseSchema` structured JSON output, plus grounded spending Q&A
+- **Google Gemini API (`@google/genai`, `gemini-3.5-flash-lite`)** — Multimodal receipt extraction (images & PDFs) with `responseSchema` structured JSON output, plus grounded spending Q&A
 - **Frankfurter API (`api.frankfurter.dev`)** + **Currency API (`@fawazahmed0/currency-api`)** — Historical exchange rates in code
 - **Node.js built-in `crypto` & `node:test`** — SHA-256 duplicate hashing and deterministic audit unit tests
