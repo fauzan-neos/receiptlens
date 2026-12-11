@@ -209,9 +209,39 @@ export interface SummaryStats {
   byWeek: { week: string; amount: number; count: number }[];
 }
 
+export function getDuplicateCopyIds(receipts: Receipt[]): Set<string> {
+  const seenHashes = new Set<string>();
+  const seenContent = new Set<string>();
+  const duplicateCopies = new Set<string>();
+
+  for (const r of receipts) {
+    let isDupCopy = false;
+    if (r.fileHash) {
+      if (seenHashes.has(r.fileHash)) {
+        isDupCopy = true;
+      } else {
+        seenHashes.add(r.fileHash);
+      }
+    }
+    if (!isDupCopy && r.merchant && r.date && r.total !== null && r.currency) {
+      const key = `${normalizeMerchant(r.merchant)}|${r.date}|${r.currency}|${r.total.toFixed(2)}`;
+      if (seenContent.has(key)) {
+        isDupCopy = true;
+      } else {
+        seenContent.add(key);
+      }
+    }
+    if (isDupCopy) {
+      duplicateCopies.add(r.id);
+    }
+  }
+  return duplicateCopies;
+}
+
 export function computeSummary(
   receipts: Receipt[],
-  policy: PolicyConfig
+  policy: PolicyConfig,
+  excludeDuplicates = false
 ): SummaryStats {
   let totalConverted = 0;
   let totalTaxConverted = 0;
@@ -219,6 +249,7 @@ export function computeSummary(
   let flaggedCount = 0;
   let duplicateCount = 0;
 
+  const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const catMap = new Map<string, { amount: number; count: number }>();
   const weekMap = new Map<string, { amount: number; count: number }>();
 
@@ -227,7 +258,7 @@ export function computeSummary(
     if (flags.length > 0) flaggedCount++;
     if (flags.some((f) => f.code === "duplicate")) duplicateCount++;
 
-    if (r.fx) {
+    if (r.fx && !duplicateCopyIds.has(r.id)) {
       convertedCount++;
       totalConverted += r.fx.convertedTotal;
       if (r.fx.convertedTax !== null) {
@@ -284,17 +315,22 @@ export interface SplitResult {
   settlements: SplitSettlement[];
 }
 
-export function computeSplits(receipts: Receipt[], people: string[]): SplitResult {
+export function computeSplits(
+  receipts: Receipt[],
+  people: string[],
+  excludeDuplicates = false
+): SplitResult {
   const cleanPeople = [...new Set(people.map((p) => p.trim()).filter(Boolean))];
   if (cleanPeople.length === 0) {
     return { totalSplit: 0, perPersonShare: 0, balances: [], settlements: [] };
   }
 
+  const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const paidMap = new Map<string, number>(cleanPeople.map((p) => [p, 0]));
   let totalSplit = 0;
 
   for (const r of receipts) {
-    if (!r.fx) continue;
+    if (!r.fx || duplicateCopyIds.has(r.id)) continue;
     const payer = cleanPeople.includes(r.paidBy) ? r.paidBy : cleanPeople[0];
     paidMap.set(payer, (paidMap.get(payer) ?? 0) + r.fx.convertedTotal);
     totalSplit += r.fx.convertedTotal;
@@ -356,8 +392,10 @@ function csvCell(value: string | number | null | undefined): string {
 export function buildCsv(
   receipts: Receipt[],
   targetCurrency: string,
-  policy: PolicyConfig
+  policy: PolicyConfig,
+  excludeDuplicates = false
 ): string {
+  const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const headers = [
     "Receipt ID",
     "File Name",
@@ -374,10 +412,12 @@ export function buildCsv(
     `Converted Total (${targetCurrency})`,
     `Converted Tax (${targetCurrency})`,
     "Paid By",
+    "Included in Total",
     "Flags",
   ];
 
   const rows = receipts.map((r) => {
+    const excluded = duplicateCopyIds.has(r.id);
     const flags = computeFlags(r, receipts, policy)
       .map((f) => `${f.code}: ${f.message}`)
       .join(" | ");
@@ -397,16 +437,17 @@ export function buildCsv(
       r.fx?.convertedTotal ?? "",
       r.fx?.convertedTax ?? "",
       r.paidBy,
+      excluded ? "No (duplicate)" : "Yes",
       flags,
     ]
       .map(csvCell)
       .join(",");
   });
 
-  const summary = computeSummary(receipts, policy);
+  const summary = computeSummary(receipts, policy, excludeDuplicates);
   const totalRow = [
     "TOTAL",
-    `${receipts.length} receipts`,
+    `${receipts.length} receipts${excludeDuplicates && duplicateCopyIds.size > 0 ? ` (${duplicateCopyIds.size} duplicate excluded)` : ""}`,
     "",
     "",
     "",
@@ -419,6 +460,7 @@ export function buildCsv(
     "",
     summary.totalConverted,
     summary.totalTaxConverted,
+    "",
     "",
     `${summary.flaggedCount} flagged`,
   ]

@@ -52,3 +52,16 @@
 - **Purpose / Impact:** Prevents production 413/504 failures when judges upload real phone photos or multi-page PDFs on Vercel, and turns transient errors into a 1-click recovery.
 - **Files touched:** `src/lib/client-image.ts`, `src/app/api/extract/route.ts`, `src/app/api/ask/route.ts`, `src/app/api/fx/route.ts`, `src/app/api/export/pdf/route.ts`, `src/app/page.tsx`.
 - **Verification:** Verified via `npx tsc --noEmit` + git commit next.
+
+## [2026-12-12 00:01 WIB] Phase 4 (Part A) — UX Polish, Duplicate Controls, Filters, FX Notes, & Browser Issue Fixes
+
+- **What was done:**
+  1. Added `src/app/icon.svg` to eliminate the `/favicon.ico` 404 detected in the earlier browser check.
+  2. Added explicit `id` and `name` attributes to all form inputs/selects across `page.tsx`, `ReceiptCard.tsx`, and `InsightsPanels.tsx` to eliminate Chrome DevTools form-field accessibility issues.
+  3. Added `getDuplicateCopyIds()` and `excludeDuplicates` support across `src/lib/audit.ts`, `src/lib/pdf.ts`, `src/app/api/export/pdf/route.ts`, `src/components/InsightsPanels.tsx`, and `src/app/page.tsx`.
+  4. Added an interactive Duplicate Action Banner (1-click **Remove Duplicates** + **Exclude duplicates from total** toggle) and a Receipt Filter Toolbar (`All` / `Flagged` toggle, category filter, merchant search).
+  5. Surfaced `receipt.fx.note` (e.g., weekend nearest-business-day notice) and `Tip` badges directly on `ReceiptCard.tsx`.
+- **Why it was done:** Large batches with duplicates, weekend FX dates, or policy flags become hard to audit without filtering and explicit duplicate controls; clean favicon and form semantics remove console noise during live judge inspection.
+- **Purpose / Impact:** Raises Usefulness (15%) and polish across desktop/mobile, keeps totals consistent across KPIs/charts/split/CSV/PDF when duplicates exist.
+- **Files touched:** `src/app/icon.svg`, `src/lib/audit.ts`, `src/lib/pdf.ts`, `src/app/api/export/pdf/route.ts`, `src/components/ReceiptCard.tsx`, `src/components/InsightsPanels.tsx`, `src/app/page.tsx`.
+- **Verification:** Running typecheck, unit tests, and production build next, followed by live browser verification.

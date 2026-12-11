@@ -24,6 +24,7 @@ interface InsightsPanelsProps {
   summary: SummaryStats;
   policy: PolicyConfig;
   people: string[];
+  excludeDuplicates: boolean;
   onPolicyChange: (policy: PolicyConfig) => void;
   onPeopleChange: (people: string[]) => void;
   onJumpToReceipt: (id: string) => void;
@@ -42,6 +43,7 @@ export function InsightsPanels({
   summary,
   policy,
   people,
+  excludeDuplicates,
   onPolicyChange,
   onPeopleChange,
   onJumpToReceipt,
@@ -54,7 +56,7 @@ export function InsightsPanels({
   const [newPerson, setNewPerson] = useState("");
 
   const receiptMap = new Map(receipts.map((r) => [r.id, r]));
-  const split = computeSplits(receipts, people);
+  const split = computeSplits(receipts, people, excludeDuplicates);
 
   async function submitQuestion(qText: string) {
     const trimmed = qText.trim();
@@ -152,6 +154,8 @@ export function InsightsPanels({
               className="flex gap-2"
             >
               <input
+                id="qa-question-input"
+                name="qaQuestion"
                 type="text"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
@@ -330,6 +334,8 @@ export function InsightsPanels({
                 </span>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
                   <input
+                    id="policy-enabled"
+                    name="policyEnabled"
                     type="checkbox"
                     checked={policy.enabled}
                     onChange={(e) =>
@@ -345,6 +351,8 @@ export function InsightsPanels({
                 <label className="block">
                   <span className="text-slate-600">Max per Meal ({targetCurrency})</span>
                   <input
+                    id="policy-max-meal"
+                    name="policyMaxMeal"
                     type="number"
                     min={0}
                     value={policy.maxMealAmount ?? ""}
@@ -362,6 +370,8 @@ export function InsightsPanels({
                 <label className="block">
                   <span className="text-slate-600">Max Single Receipt ({targetCurrency})</span>
                   <input
+                    id="policy-max-single"
+                    name="policyMaxSingle"
                     type="number"
                     min={0}
                     value={policy.maxSingleExpense ?? ""}
@@ -378,6 +388,8 @@ export function InsightsPanels({
 
                 <label className="flex cursor-pointer items-center gap-2 pt-1 text-slate-700">
                   <input
+                    id="policy-block-alcohol"
+                    name="policyBlockAlcohol"
                     type="checkbox"
                     checked={policy.blockAlcohol}
                     onChange={(e) =>
@@ -420,6 +432,8 @@ export function InsightsPanels({
               </div>
               <div className="flex gap-2">
                 <input
+                  id="split-new-person"
+                  name="splitNewPerson"
                   type="text"
                   value={newPerson}
                   onChange={(e) => setNewPerson(e.target.value)}

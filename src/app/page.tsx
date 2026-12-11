@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  CopyMinus,
   Download,
   FileSpreadsheet,
   Loader2,
   Printer,
   ReceiptText,
   RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -22,9 +24,11 @@ import {
   computeSummary,
   formatMoney,
   formatRate,
+  getDuplicateCopyIds,
 } from "@/lib/audit";
 import { prepareReceiptUpload } from "@/lib/client-image";
 import {
+  CATEGORIES,
   TARGET_CURRENCIES,
   type FxConversion,
   type PolicyConfig,
@@ -71,6 +75,10 @@ export default function HomePage() {
   const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [excludeDuplicates, setExcludeDuplicates] = useState(false);
+  const [filterMode, setFilterMode] = useState<"all" | "flagged">("all");
+  const [filterCategory, setFilterCategory] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fxTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -128,7 +136,25 @@ export default function HomePage() {
     return map;
   }, [receipts, policy]);
 
-  const summary = useMemo(() => computeSummary(receipts, policy), [receipts, policy]);
+  const duplicateCopyIds = useMemo(() => getDuplicateCopyIds(receipts), [receipts]);
+
+  const summary = useMemo(
+    () => computeSummary(receipts, policy, excludeDuplicates),
+    [receipts, policy, excludeDuplicates]
+  );
+
+  const visibleReceipts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return receipts.filter((r) => {
+      if (filterMode === "flagged" && (flagsById.get(r.id)?.length ?? 0) === 0) return false;
+      if (filterCategory !== "ALL" && r.category !== filterCategory) return false;
+      if (q) {
+        const hay = `${r.id} ${r.merchant ?? ""} ${r.fileName} ${r.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [receipts, flagsById, filterMode, filterCategory, searchQuery]);
 
   const processFiles = useCallback(
     async (files: File[], isRetry = false) => {
@@ -318,8 +344,13 @@ export default function HomePage() {
     setReceipts((prev) => prev.filter((r) => r.id !== id));
   }
 
+  function handleRemoveDuplicates() {
+    if (duplicateCopyIds.size === 0) return;
+    setReceipts((prev) => prev.filter((r) => !duplicateCopyIds.has(r.id)));
+  }
+
   function handleExportCsv() {
-    const csv = buildCsv(receipts, targetCurrency, policy);
+    const csv = buildCsv(receipts, targetCurrency, policy, excludeDuplicates);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -340,6 +371,7 @@ export default function HomePage() {
           receipts: receipts.map(({ previewDataUrl: _omit, ...rest }) => rest),
           targetCurrency,
           policy,
+          excludeDuplicates,
         }),
       });
       if (!res.ok) throw new Error("PDF export failed");
@@ -384,6 +416,8 @@ export default function HomePage() {
           <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600">
             <span>Report Currency</span>
             <select
+              id="report-currency"
+              name="reportCurrency"
               value={targetCurrency}
               onChange={(e) => handleCurrencyChange(e.target.value)}
               className="font-mono text-sm font-bold text-slate-900 focus:outline-none"
@@ -467,6 +501,8 @@ export default function HomePage() {
         >
           <input
             ref={fileInputRef}
+            id="receipt-file-input"
+            name="receiptFiles"
             type="file"
             multiple
             accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -621,21 +657,109 @@ export default function HomePage() {
           summary={summary}
           policy={policy}
           people={people}
+          excludeDuplicates={excludeDuplicates}
           onPolicyChange={setPolicy}
           onPeopleChange={setPeople}
           onJumpToReceipt={handleJumpToReceipt}
         />
 
+        {/* Duplicate Action Banner */}
+        {duplicateCopyIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <div className="flex items-center gap-2 font-medium">
+              <CopyMinus className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                {duplicateCopyIds.size} duplicate cop{duplicateCopyIds.size === 1 ? "y" : "ies"}{" "}
+                detected in batch.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                <input
+                  id="exclude-duplicates"
+                  name="excludeDuplicates"
+                  type="checkbox"
+                  checked={excludeDuplicates}
+                  onChange={(e) => setExcludeDuplicates(e.target.checked)}
+                  className="rounded border-amber-400"
+                />
+                Exclude duplicates from total
+              </label>
+              <button
+                type="button"
+                onClick={handleRemoveDuplicates}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-800"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove {duplicateCopyIds.size} Duplicate{duplicateCopyIds.size === 1 ? "" : "s"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Receipt Review List */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900">
-              Receipts & Human Review ({receipts.length})
+              Receipts & Human Review ({visibleReceipts.length}
+              {visibleReceipts.length !== receipts.length ? ` of ${receipts.length}` : ""})
             </h2>
             {receipts.length > 0 && (
-              <span className="text-xs text-slate-500">
-                Edit any field inline — FX rates, flags, and totals update live
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode("all")}
+                    className={`rounded-md px-2.5 py-1 font-medium ${
+                      filterMode === "all"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    All ({receipts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode("flagged")}
+                    className={`rounded-md px-2.5 py-1 font-medium ${
+                      filterMode === "flagged"
+                        ? "bg-amber-600 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Flagged ({summary.flaggedCount})
+                  </button>
+                </div>
+
+                <select
+                  id="filter-category"
+                  name="filterCategory"
+                  aria-label="Filter by category"
+                  value={filterCategory}
+                  onChange={(e) => setFilterCategory(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="ALL">All Categories</option>
+                  {CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    id="receipt-search"
+                    name="receiptSearch"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search merchant..."
+                    className="w-44 rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-800 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+              </div>
             )}
           </div>
 
@@ -647,9 +771,24 @@ export default function HomePage() {
                 Japanese, French PDF, Indonesian, math-mismatch, and blurry receipts.
               </p>
             </div>
+          ) : visibleReceipts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
+              No receipts match the current filter.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode("all");
+                  setFilterCategory("ALL");
+                  setSearchQuery("");
+                }}
+                className="font-semibold text-slate-900 underline"
+              >
+                Reset filters
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {receipts.map((receipt) => (
+              {visibleReceipts.map((receipt) => (
                 <ReceiptCard
                   key={receipt.id}
                   receipt={receipt}
@@ -657,6 +796,7 @@ export default function HomePage() {
                   people={people}
                   highlighted={highlightedId === receipt.id}
                   fxLoading={fxLoadingIds.has(receipt.id)}
+                  excludedAsDuplicate={excludeDuplicates && duplicateCopyIds.has(receipt.id)}
                   onUpdate={handleUpdateReceipt}
                   onDelete={handleDeleteReceipt}
                   onPreview={setPreviewReceipt}

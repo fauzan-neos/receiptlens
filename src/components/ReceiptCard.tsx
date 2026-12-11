@@ -20,6 +20,7 @@ interface ReceiptCardProps {
   people: string[];
   highlighted: boolean;
   fxLoading: boolean;
+  excludedAsDuplicate?: boolean;
   onUpdate: (id: string, field: keyof Receipt, value: unknown) => void;
   onDelete: (id: string) => void;
   onPreview: (receipt: Receipt) => void;
@@ -69,6 +70,7 @@ export function ReceiptCard({
   people,
   highlighted,
   fxLoading,
+  excludedAsDuplicate = false,
   onUpdate,
   onDelete,
   onPreview,
@@ -111,11 +113,25 @@ export function ReceiptCard({
               Alcohol
             </span>
           )}
+          {typeof receipt.tip === "number" && receipt.tip > 0 && receipt.currency && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+              Tip {formatMoney(receipt.tip, receipt.currency)}
+            </span>
+          )}
+          {excludedAsDuplicate && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+              Excluded from total
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
           <div className="text-right">
-            <div className="text-base font-bold text-slate-900">
+            <div
+              className={`text-base font-bold ${
+                excludedAsDuplicate ? "text-slate-400 line-through" : "text-slate-900"
+              }`}
+            >
               {fxLoading
                 ? "Converting..."
                 : receipt.fx
@@ -127,6 +143,9 @@ export function ReceiptCard({
                 1 {receipt.currency} = {formatRate(receipt.fx.rate)} {receipt.fx.targetCurrency} ·{" "}
                 {receipt.fx.rateDate} ({receipt.fx.source})
               </div>
+            )}
+            {receipt.fx?.note && (
+              <div className="text-[10px] font-medium text-amber-700">{receipt.fx.note}</div>
             )}
           </div>
 
@@ -186,6 +205,8 @@ export function ReceiptCard({
             />
           </div>
           <input
+            id={`merchant-${receipt.id}`}
+            name={`merchant-${receipt.id}`}
             type="text"
             value={receipt.merchant ?? ""}
             placeholder="Enter merchant"
@@ -204,6 +225,8 @@ export function ReceiptCard({
             />
           </div>
           <input
+            id={`date-${receipt.id}`}
+            name={`date-${receipt.id}`}
             type="date"
             value={receipt.date ?? ""}
             onChange={(e) => onUpdate(receipt.id, "date", e.target.value || null)}
@@ -221,6 +244,8 @@ export function ReceiptCard({
             />
           </div>
           <input
+            id={`total-${receipt.id}`}
+            name={`total-${receipt.id}`}
             type="number"
             step="any"
             value={receipt.total ?? ""}
@@ -243,6 +268,8 @@ export function ReceiptCard({
             />
           </div>
           <input
+            id={`currency-${receipt.id}`}
+            name={`currency-${receipt.id}`}
             type="text"
             maxLength={3}
             value={receipt.currency ?? ""}
@@ -268,6 +295,8 @@ export function ReceiptCard({
             />
           </div>
           <input
+            id={`tax-${receipt.id}`}
+            name={`tax-${receipt.id}`}
             type="number"
             step="any"
             value={receipt.tax ?? ""}
@@ -290,6 +319,8 @@ export function ReceiptCard({
             />
           </div>
           <select
+            id={`category-${receipt.id}`}
+            name={`category-${receipt.id}`}
             value={receipt.category}
             onChange={(e) => onUpdate(receipt.id, "category", e.target.value as Category)}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
@@ -305,6 +336,8 @@ export function ReceiptCard({
         <label className="block">
           <div className="mb-1 text-[11px] font-medium text-slate-500">Paid By</div>
           <select
+            id={`paidby-${receipt.id}`}
+            name={`paidby-${receipt.id}`}
             value={people.includes(receipt.paidBy) ? receipt.paidBy : people[0] || "Me"}
             onChange={(e) => onUpdate(receipt.id, "paidBy", e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"

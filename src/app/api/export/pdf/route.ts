@@ -19,13 +19,15 @@ export async function POST(request: Request) {
       receipts?: Receipt[];
       targetCurrency?: string;
       policy?: PolicyConfig;
+      excludeDuplicates?: boolean;
     };
 
     const receipts = Array.isArray(body.receipts) ? body.receipts : [];
     const targetCurrency = String(body.targetCurrency || "USD").trim().toUpperCase();
     const policy = body.policy ?? DEFAULT_POLICY;
+    const excludeDuplicates = Boolean(body.excludeDuplicates);
 
-    const pdfBytes = buildExpenseReportPdf(receipts, targetCurrency, policy);
+    const pdfBytes = buildExpenseReportPdf(receipts, targetCurrency, policy, excludeDuplicates);
     const fileName = `receiptlens-expense-report-${new Date().toISOString().slice(0, 10)}.pdf`;
 
     // Save locally to public/export/ in dev; skipped safely on read-only serverless (Vercel)

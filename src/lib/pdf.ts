@@ -1,4 +1,10 @@
-import { computeFlags, computeSummary, formatMoney, formatRate } from "./audit.ts";
+import {
+  computeFlags,
+  computeSummary,
+  formatMoney,
+  formatRate,
+  getDuplicateCopyIds,
+} from "./audit.ts";
 import type { PolicyConfig, Receipt } from "./types.ts";
 
 // Zero-dependency PDF 1.4 generator (Letter Landscape 792x612 pt) for clean multi-page expense reports
@@ -28,9 +34,11 @@ function truncate(text: string, maxLen: number): string {
 export function buildExpenseReportPdf(
   receipts: Receipt[],
   targetCurrency: string,
-  policy: PolicyConfig
+  policy: PolicyConfig,
+  excludeDuplicates = false
 ): Uint8Array {
-  const summary = computeSummary(receipts, policy);
+  const summary = computeSummary(receipts, policy, excludeDuplicates);
+  const duplicateCopyIds = excludeDuplicates ? getDuplicateCopyIds(receipts) : new Set<string>();
   const generatedDate = new Date().toISOString().slice(0, 10);
 
   const pageWidth = 792;
@@ -177,7 +185,11 @@ export function buildExpenseReportPdf(
     const origText =
       r.total !== null && r.currency ? formatMoney(r.total, r.currency) : "Missing";
     const fxText = r.fx ? `${formatRate(r.fx.rate)} (${r.fx.rateDate})` : "Unconverted";
-    const convText = r.fx ? formatMoney(r.fx.convertedTotal, targetCurrency) : "-";
+    const convText = duplicateCopyIds.has(r.id)
+      ? "Excluded (dup)"
+      : r.fx
+        ? formatMoney(r.fx.convertedTotal, targetCurrency)
+        : "-";
     const flagText = rFlags.length > 0 ? rFlags.map((f) => f.code).join(",") : "OK";
 
     const textY = y - 13;
