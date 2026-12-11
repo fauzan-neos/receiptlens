@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { buildExpenseReportPdf } from "@/lib/pdf";
 import type { PolicyConfig, Receipt } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const DEFAULT_POLICY: PolicyConfig = {
   enabled: true,
   maxMealAmount: 50,

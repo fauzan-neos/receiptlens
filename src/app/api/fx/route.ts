@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { convertReceiptAmounts } from "@/lib/fx";
 import type { FxConversion } from "@/lib/types";
 
+export const maxDuration = 60;
+
 interface FxRequestItem {
   id: string;
   date: string | null;

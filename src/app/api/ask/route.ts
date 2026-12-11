@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { answerSpendingQuestion } from "@/lib/gemini";
 import type { PolicyConfig, Receipt } from "@/lib/types";
 
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {

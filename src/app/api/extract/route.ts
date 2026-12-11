@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { convertReceiptAmounts } from "@/lib/fx";
 import { extractReceiptWithGemini } from "@/lib/gemini";
 
+export const maxDuration = 60;
+
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -34,7 +36,12 @@ export async function POST(request: Request) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const fileHash = createHash("sha256").update(buffer).digest("hex");
+    const clientHashRaw = formData.get("clientFileHash");
+    const clientHash =
+      typeof clientHashRaw === "string" && /^[a-f0-9]{64}$/i.test(clientHashRaw.trim())
+        ? clientHashRaw.trim().toLowerCase()
+        : null;
+    const fileHash = clientHash ?? createHash("sha256").update(buffer).digest("hex");
     const base64 = buffer.toString("base64");
 
     const extracted = await extractReceiptWithGemini(base64, file.type, file.name);

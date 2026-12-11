@@ -41,3 +41,14 @@
 - **Purpose / Impact:** Brought live end-to-end edge-case accuracy to 100% (`12/12` receipts, `10/10` grounded Q&A, valid transliterated PDF).
 - **Files touched:** `src/lib/types.ts`, `src/lib/gemini.ts`, `src/lib/audit.ts`, `src/lib/pdf.ts`, `src/app/page.tsx`, `scripts/eval-receipts.mjs`, `EVAL_REPORT.md`.
 - **Verification:** `node --experimental-strip-types scripts/eval-receipts.mjs` -> `Receipts 12/12, Q&A 10/10, PDF=true`.
+
+## [2026-12-11 23:59 WIB] Phase 3 Completed — Vercel Production Readiness & Resilience
+
+- **What was done:**
+  1. Created `src/lib/client-image.ts` using native Web Crypto (`crypto.subtle.digest("SHA-256")`) and HTML5 `<canvas>` to hash original file bytes BEFORE resizing images > 1.2 MB down to max 1800px JPEG (q=0.85).
+  2. Updated `src/app/api/extract/route.ts` to accept validated `clientFileHash` (preserving exact duplicate detection even after client-side image compression) and added `export const maxDuration = 60` across all 4 API routes (`extract`, `ask`, `fx`, `export/pdf`).
+  3. Replaced static upload error strings in `src/app/page.tsx` with per-file **Retry** and **Retry All** controls so transient network or rate-limit errors recover in one click without re-uploading a whole batch.
+- **Why it was done:** Real smartphone photos (4–8 MB) exceed Vercel's hard 4.5 MB serverless body limit (HTTP 413), and default 10s Vercel Hobby timeouts can abort multi-page PDF extractions or retries.
+- **Purpose / Impact:** Prevents production 413/504 failures when judges upload real phone photos or multi-page PDFs on Vercel, and turns transient errors into a 1-click recovery.
+- **Files touched:** `src/lib/client-image.ts`, `src/app/api/extract/route.ts`, `src/app/api/ask/route.ts`, `src/app/api/fx/route.ts`, `src/app/api/export/pdf/route.ts`, `src/app/page.tsx`.
+- **Verification:** Verified via `npx tsc --noEmit` + git commit next.

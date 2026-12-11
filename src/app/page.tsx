@@ -8,6 +8,7 @@ import {
   Loader2,
   Printer,
   ReceiptText,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -22,6 +23,7 @@ import {
   formatMoney,
   formatRate,
 } from "@/lib/audit";
+import { prepareReceiptUpload } from "@/lib/client-image";
 import {
   TARGET_CURRENCIES,
   type FxConversion,
@@ -62,7 +64,8 @@ export default function HomePage() {
   const [policy, setPolicy] = useState<PolicyConfig>(DEFAULT_POLICY);
   const [people, setPeople] = useState<string[]>(["Alice", "Bob"]);
   const [processing, setProcessing] = useState<{ done: number; total: number; current: string } | null>(null);
-  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [failedUploads, setFailedUploads] = useState<{ file: File; error: string }[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [fxLoadingIds, setFxLoadingIds] = useState<Set<string>>(new Set());
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
@@ -128,12 +131,13 @@ export default function HomePage() {
   const summary = useMemo(() => computeSummary(receipts, policy), [receipts, policy]);
 
   const processFiles = useCallback(
-    async (files: File[]) => {
+    async (files: File[], isRetry = false) => {
       if (files.length === 0) return;
-      setUploadErrors([]);
+      setActionError(null);
+      if (!isRetry) setFailedUploads([]);
       setProcessing({ done: 0, total: files.length, current: files[0].name });
 
-      const errors: string[] = [];
+      const errors: { file: File; error: string }[] = [];
       let completed = 0;
 
       // Process with concurrency limit of 2 to respect free-tier Gemini RPM
@@ -145,10 +149,12 @@ export default function HomePage() {
           setProcessing({ done: completed, total: files.length, current: file.name });
 
           try {
-            const previewDataUrl = await readAsDataUrl(file);
+            const { uploadFile, originalHash } = await prepareReceiptUpload(file);
+            const previewDataUrl = await readAsDataUrl(uploadFile);
             const fd = new FormData();
-            fd.append("file", file);
+            fd.append("file", uploadFile);
             fd.append("targetCurrency", targetCurrency);
+            if (originalHash) fd.append("clientFileHash", originalHash);
 
             const res = await fetch("/api/extract", { method: "POST", body: fd });
             const data = await res.json();
@@ -159,7 +165,7 @@ export default function HomePage() {
             const id = `R-${String(nextCounterRef.current++).padStart(3, "0")}`;
             const newReceipt: Receipt = {
               id,
-              fileName: data.fileName,
+              fileName: file.name,
               mimeType: data.mimeType,
               fileHash: data.fileHash,
               previewDataUrl,
@@ -184,7 +190,10 @@ export default function HomePage() {
 
             setReceipts((prev) => [...prev, newReceipt]);
           } catch (err) {
-            errors.push(`${file.name}: ${err instanceof Error ? err.message : "Extraction failed"}`);
+            errors.push({
+              file,
+              error: err instanceof Error ? err.message : "Extraction failed",
+            });
           } finally {
             completed++;
             setProcessing({ done: completed, total: files.length, current: file.name });
@@ -194,14 +203,23 @@ export default function HomePage() {
 
       await Promise.all([worker(), worker()]);
       setProcessing(null);
-      if (errors.length > 0) setUploadErrors(errors);
+      if (isRetry) {
+        const retriedFiles = new Set(files);
+        setFailedUploads((prev) => [
+          ...prev.filter((item) => !retriedFiles.has(item.file)),
+          ...errors,
+        ]);
+      } else if (errors.length > 0) {
+        setFailedUploads(errors);
+      }
     },
     [targetCurrency, people]
   );
 
   async function handleLoadSamples() {
     if (processing) return;
-    setUploadErrors([]);
+    setActionError(null);
+    setFailedUploads([]);
     try {
       const files = await Promise.all(
         SAMPLE_FILES.map(async (s) => {
@@ -213,7 +231,7 @@ export default function HomePage() {
       );
       await processFiles(files);
     } catch (err) {
-      setUploadErrors([err instanceof Error ? err.message : "Failed to load sample receipts"]);
+      setActionError(err instanceof Error ? err.message : "Failed to load sample receipts");
     }
   }
 
@@ -333,7 +351,7 @@ export default function HomePage() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setUploadErrors([err instanceof Error ? err.message : "Failed to export PDF"]);
+      setActionError(err instanceof Error ? err.message : "Failed to export PDF");
     } finally {
       setExportingPdf(false);
     }
@@ -481,15 +499,67 @@ export default function HomePage() {
           )}
         </section>
 
-        {uploadErrors.length > 0 && (
+        {actionError && (
+          <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {actionError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="text-rose-600 hover:text-rose-800"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {failedUploads.length > 0 && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold">
-              <AlertCircle className="h-4 w-4" />
-              Some receipts could not be processed:
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <AlertCircle className="h-4 w-4" />
+                {failedUploads.length} receipt{failedUploads.length === 1 ? "" : "s"} failed to process:
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={Boolean(processing)}
+                  onClick={() => processFiles(failedUploads.map((f) => f.file), true)}
+                  className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-800 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Retry All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFailedUploads([])}
+                  className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-100"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
-            <ul className="list-disc pl-5">
-              {uploadErrors.map((err, i) => (
-                <li key={i}>{err}</li>
+            <ul className="space-y-1.5">
+              {failedUploads.map((item, i) => (
+                <li
+                  key={`${item.file.name}-${i}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-2.5 py-1.5"
+                >
+                  <span className="truncate">
+                    <strong>{item.file.name}:</strong> {item.error}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(processing)}
+                    onClick={() => processFiles([item.file], true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Retry
+                  </button>
+                </li>
               ))}
             </ul>
           </div>
