@@ -1,5 +1,6 @@
 # ReceiptLens
 
+**Live Demo:** https://receiptlens-delta.vercel.app/  
 **Track:** PS-02 — AI for Work (Edvinci AI Hackathon)
 
 Turn a pile of multilingual receipts (photos, screenshots, PDFs) into an audited, multi-currency expense report with real historical exchange rates, deterministic problem flagging, inline human corrections, grounded spending Q&A, spending policy checks, charts, cost splitting, and instant CSV/PDF export.
