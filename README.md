@@ -4,7 +4,14 @@
 **Demo Video:** https://youtu.be/EpvsKmJsd2I  
 **Track:** PS-02 — AI for Work (Edvinci AI Hackathon)
 
-Turn a pile of multilingual receipts (photos, screenshots, PDFs) into an audited, multi-currency expense report with real historical exchange rates, deterministic problem flagging, inline human corrections, grounded spending Q&A, spending policy checks, charts, cost splitting, and instant CSV/PDF export.
+## What It Does
+
+**ReceiptLens** takes a batch of messy, multilingual receipts (JPG, PNG, WebP photos, screenshots, and multi-page PDFs) and turns them into a finished, audited, multi-currency expense report end to end:
+
+1. **Extracts structured data with confidence scores:** Reads merchant, date, total, subtotal, tax, tip, currency, category, language, and line items via multimodal Gemini — refusing to guess on blurry, cropped, or non-receipt images.
+2. **Converts currencies in code using real historical rates:** Looks up each receipt's exact-date exchange rate via the Frankfurter ECB API (with automatic jsDelivr fallback for non-ECB currencies like VND) and supports instant atomic currency switching.
+3. **Audits and flags problems automatically:** Catches exact SHA-256 and fuzzy content duplicates (with 1-click exclude or remove), line-item math mismatches (aware of negative discounts and restaurant tips), missing/unreadable fields, low-confidence values, and configurable spending policy violations (meal caps, single-receipt caps, alcohol).
+4. **Keeps the user in control:** Lets users edit any field inline (recalculating FX, flags, and totals live), filter/search receipts, inspect original images/PDFs persistently across page reloads, split costs selectively across team members (*who owes whom*), ask natural-language spending questions backed by clickable receipt citations and a deterministic *Verified Sum*, and export ready-to-submit CSV and multi-page PDF reports.
 
 ## Problem & Who It's For
 
