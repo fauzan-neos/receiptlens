@@ -70,7 +70,7 @@ Click **Load 5 Samples** in the top bar (sends all 5 bundled synthetic files in 
 ## Local Setup & Vercel Deployment
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/fauzan-neos/receiptlens.git
 cd receiptlens
 npm install
 cp .env.example .env.local
